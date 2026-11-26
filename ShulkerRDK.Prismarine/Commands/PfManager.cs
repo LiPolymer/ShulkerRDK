@@ -50,14 +50,15 @@ public static class PfManager {
                 SetLock(args[2],false,ct);
                 break;
             case "index":
-                string dest = ec.EnvVars["project.cache"];
-                if (Tools.CheckParamLength(args,2)) dest = args[2];
+                string dest = Tools.CheckParamLength(args,2)
+                    ? args[2]
+                    : ec.EnvVars.GetValueOrDefault("project.cache","./shulker/local/cache/build");
                 BuildProfile(dest,ct);
                 break;
             case "export":
                 if (!Tools.CheckParamLength(args,2,ct)) return null;
                 if (!Tools.CheckParamLength(args,3,ct)) return null;
-                if (!Tools.CheckParamLength(args,4)) return null;
+                if (!Tools.CheckParamLength(args,4,ct)) return null;
                 Export(args[2],args[3],args[4],ct);
                 break;
         }
@@ -170,11 +171,11 @@ public static class PfManager {
         }
 
         string[] files = Directory.GetFiles(directory, "*", SearchOption.AllDirectories)
-            .Where(f => !f.EndsWith(Extension)
-                        && (f.EndsWith(".jar")
-                            || f.EndsWith(".zip")
-                            || f.EndsWith(".disabled")
-                            || f.EndsWith(".ban")))
+            .Where(f => !f.EndsWith(Extension, StringComparison.OrdinalIgnoreCase)
+                        && (f.EndsWith(".jar", StringComparison.OrdinalIgnoreCase)
+                            || f.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)
+                            || f.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase)
+                            || f.EndsWith(".ban", StringComparison.OrdinalIgnoreCase)))
             .ToArray();
 
         if (files.Length == 0) {
@@ -215,17 +216,20 @@ public static class PfManager {
     }
 
     static void Solidify(string input,string? outputDir,bool keepSource,IChainedLikeTerminal ct) {
-        outputDir ??= input;
-
-        string[] pfmFiles;
-        if (Directory.Exists(input))
-            pfmFiles = Directory.GetFiles(input,$"*{Extension}",SearchOption.AllDirectories);
-        else if (File.Exists(input))
-            pfmFiles = [input];
-        else {
+        bool isSingleFile = !Directory.Exists(input) && File.Exists(input);
+        if (!isSingleFile && !Directory.Exists(input)) {
             ct.WriteLine($"&c路径不存在&8[&7{input}&8]",Terminal.MessageType.Error);
             return;
         }
+
+        string baseInputDir = isSingleFile
+            ? (Path.GetDirectoryName(Path.GetFullPath(input)) ?? ".")
+            : input;
+        outputDir ??= baseInputDir;
+
+        string[] pfmFiles = isSingleFile
+            ? [input]
+            : Directory.GetFiles(input,$"*{Extension}",SearchOption.AllDirectories);
 
         if (pfmFiles.Length == 0) {
             ct.WriteLine($"&7未找到 {Extension} 文件");
@@ -237,8 +241,7 @@ public static class PfManager {
         RepositoryAgent agent = TridentServices.RepositoryAgent;
         int success = 0,failed = 0;
 
-        List<(string File,string RelativePath,PackageIdentifier Id,Filter Filter)> items =
-            new List<(string File,string RelativePath,PackageIdentifier Id,Filter Filter)>();
+        List<(string File,string RelativePath,PackageIdentifier Id,Filter Filter)> items = [];
         foreach (string file in pfmFiles) {
             try {
                 PrismarineFileInstance instance = PrismarineFileInstance.Load(file);
@@ -250,7 +253,7 @@ public static class PfManager {
                     continue;
                 }
 
-                string relativePath = Path.GetRelativePath(input,file);
+                string relativePath = Path.GetRelativePath(baseInputDir,file);
                 Filter filter = meta.Limiter ?? Filter.None;
                 PackageIdentifier id = new PackageIdentifier(parsedId.Repository,parsedId.Namespace,parsedId.Identity,
                                                              parsedId.Version == "unresolved" ? null : parsedId.Version);
@@ -286,7 +289,10 @@ public static class PfManager {
                 ct.WriteLine($"&c失败&8[&7{ex.Message}&8]",Terminal.MessageType.Error);
                 failed++;
             }
-            Dictionary<PackageIdentifier,Package> resolvedMap = new Dictionary<PackageIdentifier,Package>(batchResult.Successful);
+            Dictionary<PackageIdentifier,Package> resolvedMap = [];
+            foreach ((PackageIdentifier k,Package v) in batchResult.Successful) {
+                resolvedMap[k] = v;
+            }
             foreach ((string file,string relativePath,PackageIdentifier id,Filter _) in group) {
                 if (!resolvedMap.TryGetValue(id,out Package? resolved)) {
                     ct.WriteLine($"&c未解析&8[&7{Path.GetFileName(file)}&8]",Terminal.MessageType.Error);
@@ -295,10 +301,12 @@ public static class PfManager {
                 }
                 try {
                     string destPath = Path.Combine(outputDir,relativePath);
-                    destPath = destPath[..^Extension.Length];
+                    if (destPath.EndsWith(Extension,StringComparison.OrdinalIgnoreCase)) {
+                        destPath = destPath[..^Extension.Length];
+                    }
 
                     string? dir = Path.GetDirectoryName(destPath);
-                    if (dir != null && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                    if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
 
                     string extension = Path.GetExtension(resolved.FileName);
                     string cachePath = PathDef.Default.FileOfPackageObject(
@@ -310,8 +318,10 @@ public static class PfManager {
                                      ? $"  &7缓存命中 &8[&b{resolved.FileName}&8]"
                                      : $"  &7下载 &8[&b{resolved.FileName}&8]");
 
-                    if (!cached) {
-                        FileDownloader.DownloadFile(resolved.Download.ToString(),cachePath);
+                    if (!cached && !FileDownloader.DownloadFile(resolved.Download.ToString(),cachePath)) {
+                        ct.WriteLine($"&c下载失败&8[&7{resolved.FileName}&8]",Terminal.MessageType.Error);
+                        failed++;
+                        continue;
                     }
 
                     File.Copy(cachePath,destPath,true);
@@ -382,8 +392,9 @@ public static class PfManager {
                     }
                     updated++;
                 }
-                catch {
-                    skipped++;
+                catch (Exception ex) {
+                    ct.WriteLine($"&c更新失败&8[&7{Path.GetFileName(file)}&8 - &c{ex.Message}&8]",Terminal.MessageType.Error);
+                    failed++;
                 }
             }
             catch (Exception ex) {
@@ -426,7 +437,7 @@ public static class PfManager {
         }
         Profile profile;
         try {
-            profile = JsonSerializer.Deserialize<Profile>(File.ReadAllText(profilePath),Tools.JsonSerializerOptions)!;
+            profile = JsonSerializer.Deserialize<Profile>(File.ReadAllText(profilePath),FileHelper.SerializerOptions)!;
         }
         catch (Exception ex) {
             ct.WriteLine($"&c档案文件解析失败&8[&c{ex.Message}&8]",Terminal.MessageType.Error);
@@ -447,16 +458,11 @@ public static class PfManager {
                                           new PackData { IncludingSource = false,IncludingTags = true },
                                           profile.Name,profile.Setup.Source ?? "Unknown",profile.Setup.Version);
 
-        PackedProfileContainer container;
-        try {
-            container = exporter.PackAsync(pack).GetAwaiter().GetResult();
-        }
-        catch (Exception ex) {
-            ct.WriteLine($"&c导出失败&8[&c{ex.Message}&8]",Terminal.MessageType.Error);
-            return;
-        }
+        using PackedProfileContainer container = TryPackExport(exporter,pack,ct)!;
+        if (container is null) return;
+
         string? outputDir = Path.GetDirectoryName(output);
-        if (outputDir != null && !Directory.Exists(outputDir))
+        if (!string.IsNullOrEmpty(outputDir) && !Directory.Exists(outputDir))
             Directory.CreateDirectory(outputDir);
         try {
             using FileStream stream = new FileStream(output,FileMode.Create);
@@ -466,8 +472,16 @@ public static class PfManager {
             ct.WriteLine($"&c写入文件失败&8[&c{ex.Message}&8]",Terminal.MessageType.Error);
             return;
         }
-        container.Dispose();
         ct.WriteLine($"&a导出完成&8[&b{output}&8]");
+    }
+
+    static PackedProfileContainer? TryPackExport(IProfileExporter exporter,UncompressedProfilePack pack,IChainedLikeTerminal ct) {
+        try {
+            return exporter.PackAsync(pack).GetAwaiter().GetResult();
+        } catch (Exception ex) {
+            ct.WriteLine($"&c导出失败&8[&c{ex.Message}&8]",Terminal.MessageType.Error);
+            return null;
+        }
     }
 
     static void WritePack(Stream writer,PackedProfileContainer container,string importDir) {
@@ -510,46 +524,62 @@ public static class PfManager {
 
     static void BuildProfile(string dest,IChainedLikeTerminal? ct = null) {
         ct?.WriteLine("&7正在收集项目碎片");
-        Profile profile = GenProfile(dest);
+        List<string> filesToDelete = [];
+        Profile profile = GenProfile(dest,filesToDelete);
         ct?.WriteLine("&7正在导出",Terminal.MessageType.Debug);
-        File.WriteAllText(Path.Combine(dest,"profile.json"),
-                          JsonSerializer
-                              .Serialize(profile,Tools.JsonSerializerOptions));
+        Tools.WriteAllText(Path.Combine(dest,"profile.json"),
+                           JsonSerializer.Serialize(profile,FileHelper.SerializerOptions));
+        foreach (string file in filesToDelete) {
+            if (File.Exists(file)) File.Delete(file);
+        }
         ct?.WriteLine("&a索引完成");
     }
 
-    static List<(Profile.Rice.Entry Entry,string Location)> CollectPrf(string path,bool destroySource = true) {
-        if (!Directory.Exists(path)) return [];
-        List<(Profile.Rice.Entry Entry,string Location)> table = [];
-        foreach (string file
-                 in Directory.GetFiles(path,"*.prf.json",
-                                       SearchOption.AllDirectories)) {
+    static List<(Profile.Rice.Entry Entry,string Location,string FullPath)> CollectPrf(
+        string rootDir,
+        string scanDir,
+        HashSet<string> collectedPaths) {
+        if (!Directory.Exists(scanDir)) return [];
+        List<(Profile.Rice.Entry Entry,string Location,string FullPath)> table = [];
+        foreach (string file in Directory.GetFiles(scanDir,"*.prf.json",SearchOption.AllDirectories)) {
+            string full = Path.GetFullPath(file);
+            if (!collectedPaths.Add(full)) continue;
             table.Add((PrismarineFileInstance.Load(file).Meta.ToEntry(),
-                          Path.GetRelativePath(path,file)));
-            if (destroySource) File.Delete(file);
+                       Path.GetRelativePath(rootDir,file),
+                       full));
         }
         return table;
     }
 
-    static Profile GenProfile(string path,bool destroySource = true) {
+    static Profile GenProfile(string path,List<string> filesToDelete) {
         Profile profile = PrismarineContext.LoadProfile();
-        foreach (Profile.Rice.Entry entry
-                 in CollectPrf(Path.Combine(path,"import/resources"),destroySource)
-                     .Concat(CollectPrf(Path.Combine(path,"import/mods"),destroySource))
-                     .Concat(CollectPrf(Path.Combine(path,"import/shaderpacks"),destroySource))
-                     .Select(x => x.Entry)) {
-            profile.Setup.Packages.Add(entry);
+        HashSet<string> collected = new(StringComparer.OrdinalIgnoreCase);
+
+        string[] standardDirs = ["import/resourcepacks","import/resources","import/mods","import/shaderpacks"];
+        foreach (string sub in standardDirs) {
+            foreach ((Profile.Rice.Entry entry,_,string fullPath) in CollectPrf(path,Path.Combine(path,sub),collected)) {
+                profile.Setup.Packages.Add(entry);
+                filesToDelete.Add(fullPath);
+            }
         }
-        foreach ((Profile.Rice.Entry Entry,string Location) meta in CollectPrf(path,destroySource)) {
-            profile.Setup.Packages.Add(meta.Entry);
+
+        foreach ((Profile.Rice.Entry entry,string location,string fullPath) in CollectPrf(path,path,collected)) {
+            profile.Setup.Packages.Add(entry);
+            string? dir = Path.GetDirectoryName(location)?.Replace('\\','/');
+            if (dir != null && dir.StartsWith("import/",StringComparison.OrdinalIgnoreCase)) {
+                dir = dir["import/".Length..];
+            } else if (string.Equals(dir,"import",StringComparison.OrdinalIgnoreCase)) {
+                dir = "";
+            }
             profile.Setup.Rules.Add(new Profile.Rice.Rule {
                 Selector = new Profile.Rice.Rule.RuleSelector {
                     Type = Profile.Rice.Rule.RuleSelector.SelectorType.Pref,
-                    Pref = meta.Entry.Pref
+                    Pref = entry.Pref
                 },
-                Destination = Path.GetDirectoryName(meta.Location),
+                Destination = dir,
                 Normalizing = false
             });
+            filesToDelete.Add(fullPath);
         }
         return profile;
     }

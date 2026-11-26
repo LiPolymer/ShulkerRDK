@@ -9,6 +9,112 @@ using TridentCore.Core.Utilities;
 namespace ShulkerRDK.Prismarine.Commands;
 
 public static class InstanceCommand {
+    static readonly LaunchSettings DefaultLaunch = new();
+
+    sealed record ConfigField(
+        string PrimaryKey,
+        string[] Aliases,
+        Func<PrismarineConfig, string> FormatShow,
+        Func<PrismarineConfig, string, IChainedLikeTerminal, string?> TrySet,
+        Action<PrismarineConfig> Reset,
+        bool Masked = false);
+
+    static readonly ConfigField[] ConfigFields = [
+        new("instance", ["default"],
+            static cfg => $"&b{cfg.DefaultInstance}",
+            static (cfg, val, ct) => {
+                if (!InstanceService.TryCanonicalizeKey(val, out string normalized)) {
+                    ct.WriteLine($"&c无效的实例标识&8[&c{val}&8]", Terminal.MessageType.Error);
+                    return null;
+                }
+                cfg.DefaultInstance = normalized;
+                return normalized;
+            },
+            static cfg => cfg.DefaultInstance = "dev"),
+        new("username", ["user"],
+            static cfg => $"&b{cfg.Launch.Username}",
+            static (cfg, val, _) => { string v = val.Trim(); cfg.Launch.Username = v; return v; },
+            static cfg => cfg.Launch.Username = DefaultLaunch.Username),
+        new("uuid", [],
+            static cfg => $"&7{cfg.Launch.Uuid ?? "(自动离线 UUID)"}",
+            static (cfg, val, ct) => {
+                string trimmed = val.Trim();
+                if (!Guid.TryParse(trimmed, out Guid parsed)) {
+                    ct.WriteLine($"&c无效的 UUID 格式&8[&c{trimmed}&8]", Terminal.MessageType.Error);
+                    return null;
+                }
+                string normalized = parsed.ToString("N");
+                cfg.Launch.Uuid = normalized;
+                return normalized;
+            },
+            static cfg => cfg.Launch.Uuid = DefaultLaunch.Uuid),
+        new("memory", ["mem"],
+            static cfg => $"&b{cfg.Launch.MaxMemory} &7MB",
+            static (cfg, val, ct) => {
+                if (!uint.TryParse(val, out uint mem) || mem == 0) {
+                    ct.WriteLine($"&c无效的内存大小(MB)&8[&c{val}&8]", Terminal.MessageType.Error);
+                    return null;
+                }
+                cfg.Launch.MaxMemory = mem;
+                return val;
+            },
+            static cfg => cfg.Launch.MaxMemory = DefaultLaunch.MaxMemory),
+        new("width", [],
+            static cfg => $"&b{cfg.Launch.WindowWidth}",
+            static (cfg, val, ct) => {
+                if (!uint.TryParse(val, out uint w) || w == 0) {
+                    ct.WriteLine($"&c无效的窗口宽度&8[&c{val}&8]", Terminal.MessageType.Error);
+                    return null;
+                }
+                cfg.Launch.WindowWidth = w;
+                return val;
+            },
+            static cfg => cfg.Launch.WindowWidth = DefaultLaunch.WindowWidth),
+        new("height", [],
+            static cfg => $"&b{cfg.Launch.WindowHeight}",
+            static (cfg, val, ct) => {
+                if (!uint.TryParse(val, out uint h) || h == 0) {
+                    ct.WriteLine($"&c无效的窗口高度&8[&c{val}&8]", Terminal.MessageType.Error);
+                    return null;
+                }
+                cfg.Launch.WindowHeight = h;
+                return val;
+            },
+            static cfg => cfg.Launch.WindowHeight = DefaultLaunch.WindowHeight),
+        new("java", [],
+            static cfg => $"&7{cfg.Launch.JavaHome ?? "(自动选择)"}",
+            static (cfg, val, _) => { string v = val.Trim(); cfg.Launch.JavaHome = v; return v; },
+            static cfg => cfg.Launch.JavaHome = DefaultLaunch.JavaHome),
+        new("server", [],
+            static cfg => $"&7{cfg.Launch.QuickConnectAddress ?? "(未设置)"}",
+            static (cfg, val, _) => { string v = val.Trim(); cfg.Launch.QuickConnectAddress = v; return v; },
+            static cfg => cfg.Launch.QuickConnectAddress = DefaultLaunch.QuickConnectAddress),
+        new("args", [],
+            static cfg => $"&7{(string.IsNullOrEmpty(cfg.Launch.AdditionalArguments) ? "(无)" : cfg.Launch.AdditionalArguments)}",
+            static (cfg, val, _) => { cfg.Launch.AdditionalArguments = val; return val; },
+            static cfg => cfg.Launch.AdditionalArguments = DefaultLaunch.AdditionalArguments),
+        new("wrapper", [],
+            static cfg => $"&7{(string.IsNullOrEmpty(cfg.Launch.CommandWrapperTemplate) ? "(无)" : cfg.Launch.CommandWrapperTemplate)}",
+            static (cfg, val, _) => { cfg.Launch.CommandWrapperTemplate = val; return val; },
+            static cfg => cfg.Launch.CommandWrapperTemplate = DefaultLaunch.CommandWrapperTemplate),
+        new("cfkey", [],
+            static cfg => $"&7{(string.IsNullOrEmpty(cfg.CurseForgeApiKey) ? "(未设置)" : "********")}",
+            static (cfg, val, _) => { cfg.CurseForgeApiKey = val.Trim(); return "********"; },
+            static cfg => cfg.CurseForgeApiKey = null,
+            Masked: true)
+    ];
+
+    static readonly Dictionary<string, ConfigField> ConfigFieldLookup = BuildConfigFieldLookup();
+
+    static Dictionary<string, ConfigField> BuildConfigFieldLookup() {
+        Dictionary<string, ConfigField> map = new(StringComparer.OrdinalIgnoreCase);
+        foreach (ConfigField field in ConfigFields) {
+            map[field.PrimaryKey] = field;
+            foreach (string alias in field.Aliases) map[alias] = field;
+        }
+        return map;
+    }
+
     [Description("Minecraft 调试实例管理")]
     public static void Command(string[] args, ShulkerContext context) {
         ChainedTerminal ct = new("&bInstance");
@@ -65,10 +171,10 @@ public static class InstanceCommand {
                 HandleRun(args, ct);
                 break;
             case "stop":
-                InstanceService.Stop(args.Length > 2 ? args[2] : null, ct);
+                InstanceLaunchService.Stop(args.Length > 2 ? args[2] : null, ct);
                 break;
             case "detach":
-                InstanceService.Detach(args.Length > 2 ? args[2] : null, ct);
+                InstanceLaunchService.Detach(args.Length > 2 ? args[2] : null, ct);
                 break;
             case "import":
                 HandleImport(args, ct);
@@ -111,8 +217,8 @@ public static class InstanceCommand {
             "deploy" => HandleDeploy(args, ct) ? "true" : "false",
             "launch" => HandleLaunch(args, ct) ? "true" : "false",
             "run" => HandleRun(args, ct) ? "true" : "false",
-            "stop" => InstanceService.Stop(args.Length > 2 ? args[2] : null, ct) ? "true" : "false",
-            "detach" => InstanceService.Detach(args.Length > 2 ? args[2] : null, ct) ? "true" : "false",
+            "stop" => InstanceLaunchService.Stop(args.Length > 2 ? args[2] : null, ct) ? "true" : "false",
+            "detach" => InstanceLaunchService.Detach(args.Length > 2 ? args[2] : null, ct) ? "true" : "false",
             "import" => HandleImport(args, ct),
             "reset" => InstanceService.Reset(args.Length > 2 ? args[2] : null, ct) ? "true" : "false",
             "dir" => HandleDir(args, ct, printToTerminal: false),
@@ -169,7 +275,7 @@ public static class InstanceCommand {
             string srcDir = parsed.Positionals[0];
             if (!InstanceService.TryResolveKey(parsed.Positionals.Count > 1 ? parsed.Positionals[1] : null, out string key, ct))
                 return null;
-            return InstanceService.SyncImport(srcDir, key, parsed.Clean, ct) ? key : null;
+            return InstanceSyncService.SyncImport(srcDir, key, parsed.Clean, ct) ? key : null;
         }
 
         if (string.Equals(args[2], "rp", StringComparison.OrdinalIgnoreCase)) {
@@ -182,7 +288,7 @@ public static class InstanceCommand {
             string src = parsed.Positionals[0];
             string? packName = parsed.Positionals.Count > 1 ? parsed.Positionals[1] : null;
             string? rawKey = parsed.Positionals.Count > 2 ? parsed.Positionals[2] : null;
-            return InstanceService.SyncResourcePack(src, packName, rawKey, ct);
+            return InstanceSyncService.SyncResourcePack(src, packName, rawKey, ct);
         }
 
         if (!TryParseFlags(args, 2, ct, out ParsedArgs packParsed)) return null;
@@ -193,7 +299,7 @@ public static class InstanceCommand {
 
         string packDir = packParsed.Positionals[0];
         string? targetKey = packParsed.Positionals.Count > 1 ? packParsed.Positionals[1] : null;
-        return InstanceService.SyncPack(packDir, targetKey, ct);
+        return InstanceSyncService.SyncPack(packDir, targetKey, ct);
     }
 
     static string? HandlePkg(string[] args, IChainedLikeTerminal ct) {
@@ -211,7 +317,7 @@ public static class InstanceCommand {
                     key = args[3];
                     pref = args[4];
                 }
-                return InstanceService.AddPackage(key, pref, ct) ? "true" : "false";
+                return InstancePackageService.AddPackage(key, pref, ct) ? "true" : "false";
             }
             case "remove" or "rm": {
                 if (!Tools.CheckParamLength(args, 3, ct)) return null;
@@ -224,10 +330,10 @@ public static class InstanceCommand {
                     key = args[3];
                     target = args[4];
                 }
-                return InstanceService.RemovePackage(key, target, ct) ? "true" : "false";
+                return InstancePackageService.RemovePackage(key, target, ct) ? "true" : "false";
             }
             case "list" or "ls": {
-                InstanceService.ListPackages(args.Length > 3 ? args[3] : null, ct);
+                InstancePackageService.ListPackages(args.Length > 3 ? args[3] : null, ct);
                 return null;
             }
         }
@@ -238,13 +344,13 @@ public static class InstanceCommand {
     static bool HandleDeploy(string[] args, IChainedLikeTerminal ct) {
         if (!TryParseFlags(args, 2, ct, out ParsedArgs parsed)) return false;
         string? key = parsed.Positionals.Count > 0 ? parsed.Positionals[0] : null;
-        return InstanceService.Deploy(key, parsed.FullCheck, ct);
+        return InstanceLaunchService.Deploy(key, parsed.FullCheck, ct);
     }
 
     static bool HandleLaunch(string[] args, IChainedLikeTerminal ct) {
         if (!TryParseFlags(args, 2, ct, out ParsedArgs parsed)) return false;
         string? key = parsed.Positionals.Count > 0 ? parsed.Positionals[0] : null;
-        return InstanceService.Launch(
+        return InstanceLaunchService.Launch(
             key,
             parsed.Mode,
             parsed.Server,
@@ -257,7 +363,7 @@ public static class InstanceCommand {
     static bool HandleRun(string[] args, IChainedLikeTerminal ct) {
         if (!TryParseFlags(args, 2, ct, out ParsedArgs parsed)) return false;
         string? key = parsed.Positionals.Count > 0 ? parsed.Positionals[0] : null;
-        return InstanceService.Run(
+        return InstanceLaunchService.Run(
             key,
             parsed.Mode,
             parsed.FullCheck,
@@ -282,7 +388,22 @@ public static class InstanceCommand {
             return;
         }
 
-        InstanceService.Delete(parsed.Positionals[0], parsed.Yes, ct);
+        string key = parsed.Positionals[0];
+        if (!parsed.Yes) {
+            if (Console.IsInputRedirected) {
+                ct.WriteLine("&c非交互模式下删除实例需指定 --yes", Terminal.MessageType.Error);
+                return;
+            }
+            Terminal.Write($"&e确认删除实例 &8[&c{key}&8]&e? 所有文件将被移除 (y/N): &r");
+            string? answer = Console.ReadLine()?.Trim();
+            if (!string.Equals(answer, "y", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(answer, "yes", StringComparison.OrdinalIgnoreCase)) {
+                ct.WriteLine("&7已取消删除");
+                return;
+            }
+        }
+
+        InstanceService.Delete(key, ct);
     }
 
     static string? HandleDir(string[] args, IChainedLikeTerminal ct, bool printToTerminal) {
@@ -309,135 +430,39 @@ public static class InstanceCommand {
         switch (sub) {
             case "show":
                 ct.WriteLine("&7Prismarine 本地实例配置:");
-                ct.WriteLine($"  &8instance: &b{cfg.DefaultInstance}");
-                ct.WriteLine($"  &8username: &b{cfg.Launch.Username}");
-                ct.WriteLine($"  &8uuid:     &7{cfg.Launch.Uuid ?? "(自动离线 UUID)"}");
-                ct.WriteLine($"  &8memory:   &b{cfg.Launch.MaxMemory} &7MB");
-                ct.WriteLine($"  &8window:   &b{cfg.Launch.WindowWidth}x{cfg.Launch.WindowHeight}");
-                ct.WriteLine($"  &8java:     &7{cfg.Launch.JavaHome ?? "(自动选择)"}");
-                ct.WriteLine($"  &8server:   &7{cfg.Launch.QuickConnectAddress ?? "(未设置)"}");
-                ct.WriteLine($"  &8args:     &7{(string.IsNullOrEmpty(cfg.Launch.AdditionalArguments) ? "(无)" : cfg.Launch.AdditionalArguments)}");
-                ct.WriteLine($"  &8wrapper:  &7{(string.IsNullOrEmpty(cfg.Launch.CommandWrapperTemplate) ? "(无)" : cfg.Launch.CommandWrapperTemplate)}");
-                ct.WriteLine($"  &8cfkey:    &7{(string.IsNullOrEmpty(cfg.CurseForgeApiKey) ? "(未设置)" : "********")}");
-                ct.WriteLine($"  &8trident:  &7{TridentServices.TridentHomePath}");
+                foreach (ConfigField field in ConfigFields) {
+                    ct.WriteLine($"  &8{field.PrimaryKey,-9} {field.FormatShow(cfg)}");
+                }
+                ct.WriteLine($"  &8{"trident:",-9} &7{TridentServices.TridentHomePath}");
                 break;
 
             case "set": {
                 if (!Tools.CheckParamLength(args, 3, ct)) return;
                 if (!Tools.CheckParamLength(args, 4, ct)) return;
-                string field = args[3].ToLowerInvariant();
-                string value = args.Length > 5 ? string.Join(' ', args[4..]) : args[4];
-
-                switch (field) {
-                    case "instance" or "default":
-                        if (!InstanceService.TryCanonicalizeKey(value, out string normalizedInstance)) {
-                            ct.WriteLine($"&c无效的实例标识&8[&c{value}&8]", Terminal.MessageType.Error);
-                            return;
-                        }
-                        cfg.DefaultInstance = normalizedInstance;
-                        value = normalizedInstance;
-                        break;
-                    case "username" or "user":
-                        cfg.Launch.Username = value.Trim();
-                        break;
-                    case "uuid":
-                        cfg.Launch.Uuid = value.Trim();
-                        break;
-                    case "memory" or "mem":
-                        if (!uint.TryParse(value, out uint mem) || mem == 0) {
-                            ct.WriteLine($"&c无效的内存大小(MB)&8[&c{value}&8]", Terminal.MessageType.Error);
-                            return;
-                        }
-                        cfg.Launch.MaxMemory = mem;
-                        break;
-                    case "width":
-                        if (!uint.TryParse(value, out uint width) || width == 0) {
-                            ct.WriteLine($"&c无效的窗口宽度&8[&c{value}&8]", Terminal.MessageType.Error);
-                            return;
-                        }
-                        cfg.Launch.WindowWidth = width;
-                        break;
-                    case "height":
-                        if (!uint.TryParse(value, out uint height) || height == 0) {
-                            ct.WriteLine($"&c无效的窗口高度&8[&c{value}&8]", Terminal.MessageType.Error);
-                            return;
-                        }
-                        cfg.Launch.WindowHeight = height;
-                        break;
-                    case "java":
-                        cfg.Launch.JavaHome = value.Trim();
-                        break;
-                    case "server":
-                        cfg.Launch.QuickConnectAddress = value.Trim();
-                        break;
-                    case "args":
-                        cfg.Launch.AdditionalArguments = value;
-                        break;
-                    case "wrapper":
-                        cfg.Launch.CommandWrapperTemplate = value;
-                        break;
-                    case "cfkey":
-                        cfg.CurseForgeApiKey = value.Trim();
-                        break;
-                    default:
-                        ct.WriteLine(
-                            $"&c未知配置项&8[&c{field}&8] &7可用项&8[&7instance, username, uuid, memory, width, height, java, server, args, wrapper, cfkey&8]",
-                            Terminal.MessageType.Error);
-                        return;
+                string rawKey = args[3].ToLowerInvariant();
+                if (!ConfigFieldLookup.TryGetValue(rawKey, out ConfigField? field)) {
+                    WriteUnknownConfigField(rawKey, ct);
+                    return;
                 }
+                string value = args.Length > 5 ? string.Join(' ', args[4..]) : args[4];
+                string? displayVal = field.TrySet(cfg, value, ct);
+                if (displayVal is null) return;
 
                 cfg.Save();
-                string displayVal = field == "cfkey" ? "********" : value;
-                ct.WriteLine($"&a已更新配置 &8[&b{field} &8= &7{displayVal}&8]");
+                ct.WriteLine($"&a已更新配置 &8[&b{rawKey} &8= &7{displayVal}&8]");
                 break;
             }
 
             case "unset": {
                 if (!Tools.CheckParamLength(args, 3, ct)) return;
-                string field = args[3].ToLowerInvariant();
-                switch (field) {
-                    case "instance" or "default":
-                        cfg.DefaultInstance = "dev";
-                        break;
-                    case "username" or "user":
-                        cfg.Launch.Username = "DevPlayer";
-                        break;
-                    case "uuid":
-                        cfg.Launch.Uuid = null;
-                        break;
-                    case "memory" or "mem":
-                        cfg.Launch.MaxMemory = 4096;
-                        break;
-                    case "width":
-                        cfg.Launch.WindowWidth = 1270;
-                        break;
-                    case "height":
-                        cfg.Launch.WindowHeight = 720;
-                        break;
-                    case "java":
-                        cfg.Launch.JavaHome = null;
-                        break;
-                    case "server":
-                        cfg.Launch.QuickConnectAddress = null;
-                        break;
-                    case "args":
-                        cfg.Launch.AdditionalArguments = string.Empty;
-                        break;
-                    case "wrapper":
-                        cfg.Launch.CommandWrapperTemplate = string.Empty;
-                        break;
-                    case "cfkey":
-                        cfg.CurseForgeApiKey = null;
-                        break;
-                    default:
-                        ct.WriteLine(
-                            $"&c未知配置项&8[&c{field}&8] &7可用项&8[&7instance, username, uuid, memory, width, height, java, server, args, wrapper, cfkey&8]",
-                            Terminal.MessageType.Error);
-                        return;
+                string rawKey = args[3].ToLowerInvariant();
+                if (!ConfigFieldLookup.TryGetValue(rawKey, out ConfigField? field)) {
+                    WriteUnknownConfigField(rawKey, ct);
+                    return;
                 }
-
+                field.Reset(cfg);
                 cfg.Save();
-                ct.WriteLine($"&a已重置配置项 &8[&b{field}&8]");
+                ct.WriteLine($"&a已重置配置项 &8[&b{rawKey}&8]");
                 break;
             }
 
@@ -445,6 +470,11 @@ public static class InstanceCommand {
                 ct.WriteLine($"&c未知操作&8[&c{sub}&8] &7可用项&8[&7show, set, unset&8]", Terminal.MessageType.Error);
                 break;
         }
+    }
+
+    static void WriteUnknownConfigField(string field, IChainedLikeTerminal ct) {
+        string keys = string.Join(", ", ConfigFields.Select(static f => f.PrimaryKey));
+        ct.WriteLine($"&c未知配置项&8[&c{field}&8] &7可用项&8[&7{keys}&8]", Terminal.MessageType.Error);
     }
 
     static void HandleJava(string[] args, IChainedLikeTerminal ct) {
@@ -478,7 +508,7 @@ public static class InstanceCommand {
                 ct.WriteLine($"  &8默认覆盖: &7{cfg.Launch.JavaHome ?? "(未设置, 优先按主版本/捆绑运行时自动匹配)"}");
                 if (cfg.Launch.JavaVault.Count > 0) {
                     ct.WriteLine("  &8主版本映射:");
-                    foreach (KeyValuePair<uint, string> kv in cfg.Launch.JavaVault.OrderBy(x => x.Key)) {
+                    foreach (KeyValuePair<uint, string> kv in cfg.Launch.JavaVault.OrderBy(static x => x.Key)) {
                         ct.WriteLine($"    &bJava {kv.Key,-2} &8→ &7{kv.Value}");
                     }
                 }
@@ -487,8 +517,8 @@ public static class InstanceCommand {
                 if (Directory.Exists(runtimeDir)) {
                     List<string> bundled = Directory.GetDirectories(runtimeDir)
                         .Select(Path.GetFileName)
-                        .Where(n => !string.IsNullOrEmpty(n))
-                        .OrderBy(n => n)
+                        .Where(static n => !string.IsNullOrEmpty(n))
+                        .OrderBy(static n => n)
                         .ToList()!;
                     if (bundled.Count > 0) {
                         ct.WriteLine($"  &8已缓存捆绑运行时: &b{string.Join("&8, &b", bundled)} &8({Path.GetFullPath(runtimeDir)})");

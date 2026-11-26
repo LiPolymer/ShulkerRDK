@@ -54,10 +54,6 @@ public static class TridentServices {
         if (!Directory.Exists(PathDef.Default.InstanceDirectory)) Directory.CreateDirectory(PathDef.Default.InstanceDirectory);
         if (!Directory.Exists(PathDef.Default.CacheDirectory)) Directory.CreateDirectory(PathDef.Default.CacheDirectory);
 
-        string? effectiveCfKey = !string.IsNullOrWhiteSpace(curseForgeApiKey)
-            ? curseForgeApiKey
-            : PrismarineConfig.Instance.CurseForgeApiKey;
-
         ServiceCollection services = new ServiceCollection();
 
         services.AddLogging(b => {
@@ -98,7 +94,7 @@ public static class TridentServices {
         services.AddSingleton<ImporterAgent>();
         services.AddSingleton<ExporterAgent>();
         services.AddSingleton<InstanceManager>();
-        services.AddSingleton<IRepositoryProviderAccessor>(_ => new PrismarineRepoProvider(effectiveCfKey));
+        services.AddSingleton<IRepositoryProviderAccessor>(_ => new PrismarineRepoProvider(curseForgeApiKey));
 
         // Deploy pipeline services
         services.AddTransient<PackagePlanner>();
