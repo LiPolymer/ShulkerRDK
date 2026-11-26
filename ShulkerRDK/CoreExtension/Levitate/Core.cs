@@ -137,9 +137,15 @@ public static class Core {
         }
         string dest;
         if (Directory.Exists(src)) {
-            dest = Path.GetDirectoryName(src)!;
             if (args.Length > 2) {
                 dest = args[2];
+            } else {
+                string? parentDir = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(src)));
+                if (string.IsNullOrEmpty(parentDir)) {
+                    ec.Logger.WriteLine($"&c无法推导目标目录&8[&7{src}&8]",Terminal.MessageType.Error);
+                    return null;
+                }
+                dest = parentDir;
             }
             ec.Logger.WriteLine($"&7正在复制&8[&7{src}&8]>[&7{dest}&8]");
             string[] files = Directory.GetFiles(src,"*",SearchOption.AllDirectories);
@@ -168,6 +174,9 @@ public static class Core {
                 return null;
             }
             dest = args[2];
+            if (Directory.Exists(dest) || dest.EndsWith('/') || dest.EndsWith('\\')) {
+                dest = Path.Combine(dest,Path.GetFileName(src));
+            }
             ec.Logger.WriteLine($"&7正在复制&8[&7{Path.GetFileName(src)}&8]");
             string? destDir = Path.GetDirectoryName(dest);
             if (!string.IsNullOrEmpty(destDir) && !Directory.Exists(destDir)) {
@@ -241,15 +250,20 @@ public static class Core {
             ec.Logger.WriteLine("&cShell&8>>&c启动失败!",Terminal.MessageType.Error);
         } else {
             p.OutputDataReceived += (_, e) => {
-                if (e.Data != null) ec.Logger.WriteLine(e.Data);
+                if (e.Data != null) ec.Logger.WriteLine(e.Data.Replace("&", "&&"));
             };
             p.ErrorDataReceived += (_, e) => {
-                if (e.Data != null) ec.Logger.WriteLine(e.Data, Terminal.MessageType.Warn);
+                if (e.Data != null) ec.Logger.WriteLine(e.Data.Replace("&", "&&"), Terminal.MessageType.Warn);
             };
             p.BeginOutputReadLine();
             p.BeginErrorReadLine();
             p.WaitForExit();
-            ec.Logger.WriteLine($"&cShell&8>>&r执行完成! 耗时&8[&7{(p.ExitTime - p.StartTime).TotalMilliseconds}&8]&7ms");
+            double elapsedMs = (p.ExitTime - p.StartTime).TotalMilliseconds;
+            if (p.ExitCode == 0) {
+                ec.Logger.WriteLine($"&cShell&8>>&r执行完成! 耗时&8[&7{elapsedMs}&8]&7ms");
+            } else {
+                ec.Logger.WriteLine($"&cShell&8>>&e进程以非零退出码结束&8[&c{p.ExitCode}&8] &7耗时&8[&7{elapsedMs}&8]&7ms", Terminal.MessageType.Warn);
+            }
         }
         return null;
     }
@@ -402,7 +416,10 @@ public static class Core {
         switch (args[1]) {
             case "get": {
                 string[] cache = args[2].Split('|');
-                int idx = Convert.ToInt32(args[3]);
+                if (!int.TryParse(args[3], out int idx)) {
+                    logger.WriteLine($"&c无效的索引&8[&7{args[3]}&8]", Terminal.MessageType.Error);
+                    return null;
+                }
                 if ((uint)idx >= (uint)cache.Length) {
                     logger.WriteLine($"&c索引越界&8[&7{idx}&8]", Terminal.MessageType.Error);
                     return null;
@@ -412,7 +429,10 @@ public static class Core {
             case "set": {
                 if (!Tools.CheckParamLength(args,4,ec.Logger)) return null;
                 string[] cache2 = args[2].Split('|');
-                int idx = Convert.ToInt32(args[3]);
+                if (!int.TryParse(args[3], out int idx)) {
+                    logger.WriteLine($"&c无效的索引&8[&7{args[3]}&8]", Terminal.MessageType.Error);
+                    return null;
+                }
                 if ((uint)idx >= (uint)cache2.Length) {
                     logger.WriteLine($"&c索引越界&8[&7{idx}&8]", Terminal.MessageType.Error);
                     return null;
@@ -421,9 +441,7 @@ public static class Core {
                 return string.Join('|',cache2);
             }
             case "add": {
-                List<string> cache3 = args[2].Split('|').ToList();
-                cache3.Add(args[3]);
-                return string.Join('|',cache3);
+                return string.IsNullOrEmpty(args[2]) ? args[3] : $"{args[2]}|{args[3]}";
             }
         }
         return null;

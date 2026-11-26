@@ -300,18 +300,20 @@ internal sealed class PackVfs {
         public abstract VfsEntry CloneForCopy();
     }
 
-    sealed class SourceEntry(string? diskPath, ZipArchiveEntry? archiveEntry, long expectedLength) : VfsEntry {
-        public override Stream OpenRead() {
-            if (archiveEntry is not null) {
-                return new BoundedReadStream(archiveEntry.Open(), expectedLength);
-            }
-            FileStream stream = new(diskPath!, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.SequentialScan);
-            if (stream.Length != expectedLength) {
-                stream.Dispose();
-                throw new IOException($"源文件在扫描后发生变化：{diskPath}");
-            }
-            return new BoundedReadStream(stream, expectedLength);
+    public static Stream OpenBoundedSource(string? diskPath, ZipArchiveEntry? archiveEntry, long expectedLength) {
+        if (archiveEntry is not null) {
+            return new BoundedReadStream(archiveEntry.Open(), expectedLength);
         }
+        FileStream stream = new(diskPath!, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.SequentialScan);
+        if (stream.Length != expectedLength) {
+            stream.Dispose();
+            throw new IOException($"源文件在扫描后发生变化：{diskPath}");
+        }
+        return new BoundedReadStream(stream, expectedLength);
+    }
+
+    sealed class SourceEntry(string? diskPath, ZipArchiveEntry? archiveEntry, long expectedLength) : VfsEntry {
+        public override Stream OpenRead() => OpenBoundedSource(diskPath, archiveEntry, expectedLength);
 
         public override byte[] ReadBytes() {
             using Stream stream = OpenRead();

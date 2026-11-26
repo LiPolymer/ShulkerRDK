@@ -331,10 +331,7 @@ internal static class PackMigrator {
     }
 
     static Stream OpenInputDirect(InputFile file) {
-        if (file.ArchiveEntry is not null) {
-            return file.ArchiveEntry.Open();
-        }
-        return new FileStream(file.DiskPath!, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.SequentialScan);
+        return PackVfs.OpenBoundedSource(file.DiskPath, file.ArchiveEntry, file.Length);
     }
 
     static void ScanDirectory(string sourcePath, List<InputFile> files, HashSet<string> assetRoots, ref long bytes) {

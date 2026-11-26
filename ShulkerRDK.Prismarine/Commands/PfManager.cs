@@ -272,7 +272,7 @@ public static class PfManager {
 
         foreach (IGrouping<Filter,(string File,string RelativePath,PackageIdentifier Id,Filter Filter)> group in items.GroupBy(x => x.Filter)) {
             Filter filter = group.Key;
-            List<PackageIdentifier> batch = group.Select(x => x.Id).ToList();
+            List<PackageIdentifier> batch = group.Select(x => x.Id).Distinct().ToList();
             BatchResult<PackageIdentifier,Package> batchResult;
             try {
                 batchResult = agent.ResolveBatchAsync(batch,filter).GetAwaiter().GetResult();
@@ -287,7 +287,6 @@ public static class PfManager {
             }
             foreach ((PackageIdentifier _,Exception ex) in batchResult.Failed) {
                 ct.WriteLine($"&c失败&8[&7{ex.Message}&8]",Terminal.MessageType.Error);
-                failed++;
             }
             Dictionary<PackageIdentifier,Package> resolvedMap = [];
             foreach ((PackageIdentifier k,Package v) in batchResult.Successful) {

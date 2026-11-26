@@ -13,14 +13,15 @@ public static partial class Convert {
         bool isMono = args.Length > 3 && args[3] == "mono";
         Action<FFMpegArgumentOptions>? fao = isMono ? static o => o.WithCustomArgument("-ac 1") : null;
 
+        StringComparison pathComparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+
         if (Directory.Exists(inputPath)) {
             string outputPath = inputPath;
             bool destroySource = true;
             if (args.Length > 2) {
                 outputPath = args[2];
-                StringComparison pathComparison = OperatingSystem.IsWindows()
-                    ? StringComparison.OrdinalIgnoreCase
-                    : StringComparison.Ordinal;
                 destroySource = string.Equals(
                     Path.TrimEndingDirectorySeparator(Path.GetFullPath(args[1])),
                     Path.TrimEndingDirectorySeparator(Path.GetFullPath(args[2])),
@@ -34,10 +35,17 @@ public static partial class Convert {
                 .ToArray();
 
             List<(string From, string To)> tasks = [];
+            HashSet<string> seenOutputs = new(OperatingSystem.IsWindows()
+                ? StringComparer.OrdinalIgnoreCase
+                : StringComparer.Ordinal);
             foreach (string file in audioFiles) {
                 string relativePath = Path.GetRelativePath(inputPath, file);
                 string oggRelativePath = Path.ChangeExtension(relativePath, ".ogg");
                 string destPath = Path.Combine(outputPath, oggRelativePath);
+                if (!seenOutputs.Add(Path.GetFullPath(destPath))) {
+                    ec.Logger.WriteLine($"&e跳过同名冲突输出&8[&7{file} &8-> &7{destPath}&8]", Terminal.MessageType.Warn);
+                    continue;
+                }
                 string? destDirectory = Path.GetDirectoryName(destPath);
                 if (!string.IsNullOrEmpty(destDirectory) && !Directory.Exists(destDirectory)) {
                     Directory.CreateDirectory(destDirectory);
@@ -75,15 +83,29 @@ public static partial class Convert {
                 Directory.CreateDirectory(outDir);
             }
 
+            bool samePath = string.Equals(
+                Path.GetFullPath(inputPath),
+                Path.GetFullPath(outputPath),
+                pathComparison);
+            string targetPath = samePath
+                ? $"{outputPath}.tmp.{Guid.NewGuid():N}.ogg"
+                : outputPath;
+
             ec.Logger.WriteLine($"&7正在转换&8[&7{inputPath}&8]>[&7{outputPath}&8]");
             try {
                 bool success = FFMpegArguments.FromFileInput(inputPath)
-                    .OutputToFile(outputPath, true, fao)
+                    .OutputToFile(targetPath, true, fao)
                     .ProcessSynchronously();
-                if (!success) {
+                if (!success || !File.Exists(targetPath)) {
+                    if (samePath && File.Exists(targetPath)) File.Delete(targetPath);
                     ec.Logger.WriteLine($"&c转换失败&8[&7{inputPath}&8]", Terminal.MessageType.Error);
+                } else if (samePath) {
+                    File.Move(targetPath, outputPath, true);
                 }
             } catch (Exception ex) {
+                if (samePath && File.Exists(targetPath)) {
+                    try { File.Delete(targetPath); } catch { /* ignored */ }
+                }
                 ec.Logger.WriteLine($"&c转换异常&8[&7{inputPath}&8: &c{ex.Message}&8]", Terminal.MessageType.Error);
             }
         } else {

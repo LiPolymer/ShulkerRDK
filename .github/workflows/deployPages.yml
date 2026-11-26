@@ -45,7 +45,7 @@ jobs:
       - name: Setup Pages
         uses: actions/configure-pages@v4
       - name: Install VitePress
-        run: npm ci
+        run: npm install
       - name: Build with VitePress
         run: npm run docs:build
       - name: Upload artifact #上传构建结果

@@ -70,6 +70,7 @@ public class Manager {
                 break;
             default:
                 if (args[1] is "lock" or "unlock" && !Tools.CheckParamLength(args,2,ct)) return;
+                if (args[1] is "e" or "export" && !Tools.CheckParamLength(args,3,ct)) return;
                 string from = Tools.CheckParamLength(args,2) ? args[2] : shulkerContext.ProjectConfig!.RootPath;
                 bool isOutMissing = !Tools.CheckParamLength(args,3);
                 string to = !isOutMissing ? args[3] : from;
@@ -123,6 +124,10 @@ public class Manager {
                 ct?.WriteLine($"&7创建表项&8[&7{file}&8]&7>>&8[&7{sha1}&8]",Terminal.MessageType.Debug);
                 reverseMap.Add(sha1,[file]);
             }
+        }
+        if (reverseMap.Count == 0) {
+            ct?.WriteLine("&7未找到可编入的文件");
+            return;
         }
         ct?.WriteLine($"&7正在与Modrinth通讯... &o&8[{reverseMap.Count}]个文件");
         Task<IDictionary<string,Version>> task = _client.VersionFile.GetMultipleVersionsByHashAsync(reverseMap.Keys.ToArray());
@@ -221,22 +226,27 @@ public class Manager {
             ct?.WriteLine($"&7创建表项&8[&7{destPath}&8]&7>>&8[&7{mrf.Sha1}&8]",Terminal.MessageType.Debug);
             entries.Add((destPath,file,mrf));
         }
-        ct?.WriteLine($"&7正在向Modrinth请求版本信息... &o&8[{entries.Count}]个文件");
-        Task<IDictionary<string,Version>> verTask = _client.VersionFile.GetMultipleVersionsByHashAsync(entries.Select(e => e.Mrf.Sha1).Distinct().ToArray());
-        verTask.Wait();
-        IDictionary<string,Version> verResult = verTask.Result;
+        IDictionary<string,Version> verResult = new Dictionary<string,Version>();
+        if (entries.Count > 0) {
+            ct?.WriteLine($"&7正在向Modrinth请求版本信息... &o&8[{entries.Count}]个文件");
+            Task<IDictionary<string,Version>> verTask = _client.VersionFile.GetMultipleVersionsByHashAsync(entries.Select(e => e.Mrf.Sha1).Distinct().ToArray());
+            verTask.Wait();
+            verResult = verTask.Result;
+        }
 
         List<string> versions = [];
         foreach (KeyValuePair<string,Version> pair in verResult) {
             if (versions.Contains(pair.Value.ProjectId)) continue;
             versions.Add(pair.Value.ProjectId);
         }
-        ct?.WriteLine($"&7正在向Modrinth请求项目信息... &o&8[{versions.Count}]个项目");
-        Task<Project[]> projTask = _client.Project.GetMultipleAsync(versions.ToArray());
-        projTask.Wait();
         Dictionary<string,Project> projResult = [];
-        foreach (Project p in projTask.Result) {
-            projResult.Add(p.Id,p);
+        if (versions.Count > 0) {
+            ct?.WriteLine($"&7正在向Modrinth请求项目信息... &o&8[{versions.Count}]个项目");
+            Task<Project[]> projTask = _client.Project.GetMultipleAsync(versions.ToArray());
+            projTask.Wait();
+            foreach (Project p in projTask.Result) {
+                projResult.Add(p.Id,p);
+            }
         }
 
         MrPack mrpack = MrPack.Load(basement);
@@ -371,7 +381,7 @@ public class Manager {
         return (loaders,gameVersions);
     }
 
-    void Add(string input,string? versionNumber,string? outputDir,IChainedLikeTerminal ct) {
+    bool Add(string input,string? versionNumber,string? outputDir,IChainedLikeTerminal ct) {
         ct.WriteLine("&aModrinth &7添加资源");
         (string slugOrId,string? versionId) = ParseModrinthInput(input);
         ct.WriteLine($"&7正在获取项目信息 &8[&7{slugOrId}&8]");
@@ -417,7 +427,7 @@ public class Manager {
         ct.WriteLine($"&7正在下载 &8{displayName}");
         if (!FileDownloader.TryDownloadFile(file.Url,cachePath)) {
             ct.WriteLine($"&c文件下载失败，已取消写入 .mrf &8[&7{file.Url}&8]",Terminal.MessageType.Error);
-            return;
+            return false;
         }
 
         string mrfPath = Path.Combine(destDir,GetMrfFileName(file));
@@ -429,6 +439,7 @@ public class Manager {
             FileName = GetModrinthFileName(file)
         },Tools.JsonSerializerOptions));
         ct.WriteLine($"&a已添加 &7{project.Title} &8@&7{version.VersionNumber} &8-> &7{mrfPath}");
+        return true;
     }
 
     void AddBatch(string filePath,string? outputDir,IChainedLikeTerminal ct) {
@@ -450,8 +461,8 @@ public class Manager {
                 string[] parts = entry.Split(' ',2,StringSplitOptions.RemoveEmptyEntries);
                 string input = parts[0];
                 string? version = parts.Length > 1 ? parts[1] : null;
-                Add(input,version,outputDir,ct);
-                success++;
+                if (Add(input,version,outputDir,ct)) success++;
+                else failed++;
             } catch (Exception e) {
                 ct.WriteLine($"&c失败 &8{entry}&7: {e.Message}",Terminal.MessageType.Error);
                 failed++;

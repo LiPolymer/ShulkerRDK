@@ -33,11 +33,13 @@ public static class Formatter {
             ct.WriteLine("&a完成!");
         } else if (File.Exists(pngPath)) {
             string imagePath;
+            string fileName = Path.GetFileNameWithoutExtension(pngPath) + ".psd";
             if (args.Length > 2) {
-                imagePath = args[2];
+                imagePath = Directory.Exists(args[2]) || args[2].EndsWith('/') || args[2].EndsWith('\\')
+                    ? Path.Combine(args[2], fileName)
+                    : args[2];
             } else {
                 string? dir = Path.GetDirectoryName(pngPath);
-                string fileName = Path.GetFileNameWithoutExtension(pngPath) + ".psd";
                 imagePath = string.IsNullOrEmpty(dir) ? fileName : Path.Combine(dir, fileName);
             }
             Shared.EnsureParentDirectory(imagePath);

@@ -119,39 +119,32 @@ internal static class BackwardTexturePasses {
             throw new InvalidDataException($"重建 \"{name}\" 双箱贴图需要同时存在 _left 与 _right 贴图。");
         }
 
-        TextureCanvas? normal = null;
-        try {
-            if (hasLeft && hasRight) {
-                using TextureCanvas leftCanvas = new(64, 64, ctx.Vfs, left);
-                using TextureCanvas rightCanvas = new(64, 64, ctx.Vfs, right);
-                if (leftCanvas.Width != rightCanvas.Width || leftCanvas.Height != rightCanvas.Height || !leftCanvas.IsSquare) {
-                    throw new InvalidDataException($"\"{name}\" 箱子左右两半贴图必须为正方形且尺寸一致。");
-                }
-                if (!leftCanvas.IsPowerOfTwo) return;
-
-                leftCanvas.NewImage(128, 64);
-                leftCanvas.SubImage(0, 0, 64, 64);
-                leftCanvas.AddImage(rightCanvas, 64, 0);
-                leftCanvas.CommitCanvas(128, 64);
-                normal = leftCanvas;
-
-                // Keep leftCanvas alive past the using block by transferring ownership before Remap.
-                RemapDoubleChest(normal);
-                normal.Store(ctx.Vfs, combined);
-                ctx.Vfs.Delete(left);
-                ctx.Vfs.Delete(right);
-                return;
+        if (hasLeft && hasRight) {
+            using TextureCanvas leftCanvas = new(64, 64, ctx.Vfs, left);
+            using TextureCanvas rightCanvas = new(64, 64, ctx.Vfs, right);
+            if (leftCanvas.Width != rightCanvas.Width || leftCanvas.Height != rightCanvas.Height || !leftCanvas.IsSquare) {
+                throw new InvalidDataException($"\"{name}\" 箱子左右两半贴图必须为正方形且尺寸一致。");
             }
+            if (!leftCanvas.IsPowerOfTwo) return;
 
-            if (!ctx.Vfs.FileExists(combined)) return;
-            normal = new TextureCanvas(128, 64, ctx.Vfs, combined);
-            if (!normal.IsPowerOfTwo) return;
+            leftCanvas.NewImage(128, 64);
+            leftCanvas.SubImage(0, 0, 64, 64);
+            leftCanvas.AddImage(rightCanvas, 64, 0);
+            leftCanvas.CommitCanvas(128, 64);
 
-            RemapDoubleChest(normal);
-            normal.Store(ctx.Vfs, combined);
-        } finally {
-            normal?.Dispose();
+            RemapDoubleChest(leftCanvas);
+            leftCanvas.Store(ctx.Vfs, combined);
+            ctx.Vfs.Delete(left);
+            ctx.Vfs.Delete(right);
+            return;
         }
+
+        if (!ctx.Vfs.FileExists(combined)) return;
+        using TextureCanvas normal = new(128, 64, ctx.Vfs, combined);
+        if (!normal.IsPowerOfTwo) return;
+
+        RemapDoubleChest(normal);
+        normal.Store(ctx.Vfs, combined);
 
         static void RemapDoubleChest(TextureCanvas canvas) {
             canvas.NewImage(128, 64);
@@ -227,9 +220,8 @@ internal static class BackwardTexturePasses {
             RebuildAtlas(ctx, painting: false);
         }
         const string path = Textures + "particle/particles.png";
-        if (ctx.FromProtocol < McProtocol.V1_12_2 || ctx.ToProtocol >= McProtocol.V1_13 || !ctx.Vfs.FileExists(path)) return;
-        int reference = ctx.FromProtocol >= McProtocol.V1_13 ? 256 : 128;
-        using TextureCanvas image = new(reference, reference, ctx.Vfs, path);
+        if (!ctx.Crosses(McProtocol.V1_13) || !ctx.Vfs.FileExists(path)) return;
+        using TextureCanvas image = new(256, 256, ctx.Vfs, path);
         if (!image.IsPowerOfTwo) return;
         image.NewImage(128, 128);
         image.SubImage(0, 0, 128, 128);

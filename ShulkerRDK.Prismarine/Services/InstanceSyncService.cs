@@ -73,7 +73,7 @@ public static class InstanceSyncService {
             }
         }
 
-        ReservedKey? reserved = alreadyExists ? null : TridentServices.ProfileManager.RequestKey(canonicalKey);
+        using ReservedKey? reserved = alreadyExists ? null : TridentServices.ProfileManager.RequestKey(canonicalKey);
         string actualKey = reserved?.Key ?? canonicalKey;
 
         MirrorStats? mirrorStats = null;
@@ -346,6 +346,18 @@ public static class InstanceSyncService {
 
         string buildDir = PathDef.Default.DirectoryOfBuild(key);
         if (!Directory.Exists(buildDir) || IsReparsePointOrLink(buildDir)) return 0;
+        if (!ProjectionManifestHelper.HasImportManifest(key)) return 0;
+
+        HashSet<string> oldImportPaths = new(FileHelper.PathComparer);
+        try {
+            ImportProjectionManifest importManifest = ProjectionManifestHelper.ReadImport(key);
+            foreach (string entry in importManifest.Files) {
+                oldImportPaths.Add(ProjectionManifestHelper.ResolveStoredPath(buildDir, entry));
+            }
+        } catch {
+            return 0;
+        }
+        if (oldImportPaths.Count == 0) return 0;
 
         string persistDir = PathDef.Default.DirectoryOfPersist(key);
         HashSet<string> oldPersistPaths = new(FileHelper.PathComparer);
@@ -361,10 +373,10 @@ public static class InstanceSyncService {
         int updated = 0;
         foreach (string rel in changedRelativePaths) {
             if (!TryResolveSafeBuildTarget(buildDir, persistDir, oldPersistPaths, rel, out string live)) continue;
+            if (!oldImportPaths.Contains(live) || !File.Exists(live)) continue;
             string importFile = Path.Combine(importDir, rel);
             if (!File.Exists(importFile)) continue;
 
-            DeploymentFileHelper.EnsureRealParent(live, buildDir);
             File.Copy(importFile, live, true);
             try {
                 File.SetLastWriteTimeUtc(live, File.GetLastWriteTimeUtc(importFile));
@@ -376,7 +388,7 @@ public static class InstanceSyncService {
 
         foreach (string rel in deletedRelativePaths) {
             if (!TryResolveSafeBuildTarget(buildDir, persistDir, oldPersistPaths, rel, out string live)) continue;
-            if (!File.Exists(live)) continue;
+            if (!oldImportPaths.Contains(live) || !File.Exists(live)) continue;
 
             File.Delete(live);
             DeploymentFileHelper.TrimEmptyParents(buildDir, Path.GetDirectoryName(live));
@@ -557,6 +569,9 @@ public static class InstanceSyncService {
     }
 
     static bool CopyFileIfChanged(string srcFile, string destFile) {
+        if (IsReparsePointOrLink(srcFile)) {
+            throw new InvalidDataException($"源文件不允许为符号链接或重解析点: {srcFile}");
+        }
         if (IsReparsePointOrLink(destFile)) {
             throw new InvalidDataException($"目标文件不允许为符号链接或重解析点: {destFile}");
         }

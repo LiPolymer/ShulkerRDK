@@ -114,7 +114,7 @@ public static class InstanceService {
             Setup = setup
         };
 
-        ReservedKey reserved = TridentServices.ProfileManager.RequestKey(canonicalKey);
+        using ReservedKey reserved = TridentServices.ProfileManager.RequestKey(canonicalKey);
         string actualKey = reserved.Key;
         TridentServices.ProfileManager.Add(reserved, profile);
 
@@ -172,7 +172,7 @@ public static class InstanceService {
                     ? container.Profile.Name
                     : Path.GetFileNameWithoutExtension(sourcePath));
 
-            ReservedKey reserved = TridentServices.ProfileManager.RequestKey(requestedKey);
+            using ReservedKey reserved = TridentServices.ProfileManager.RequestKey(requestedKey);
             string actualKey = reserved.Key;
 
             TridentServices.ImporterAgent.ExtractFilesAsync(actualKey, container, pack).GetAwaiter().GetResult();

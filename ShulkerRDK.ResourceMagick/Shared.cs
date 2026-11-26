@@ -32,7 +32,12 @@ public static class Shared {
         List<IMagickImage<ushort>> specularLayers = [];
 
         foreach (IMagickImage<ushort> layer in layers) {
-            if (layer.Label is null) continue;
+            if (layer.Label is null) {
+                if (images.Count == 1 && includeBasicTexture) {
+                    baseLayers.Add(layer);
+                }
+                continue;
+            }
             if (layer.Label.StartsWith("n_", StringComparison.Ordinal)) {
                 normalLayers.Add(layer);
             } else if (layer.Label.StartsWith("s_", StringComparison.Ordinal)) {
@@ -52,9 +57,9 @@ public static class Shared {
             if (group.Count == 0) return;
             using MagickImage canvas = new(MagickColors.Transparent, canvasWidth, canvasHeight);
             foreach (IMagickImage<ushort> layer in group) {
-                CompositeOperator op = layer.Compose != CompositeOperator.Undefined
-                    ? layer.Compose
-                    : CompositeOperator.Over;
+                CompositeOperator op = layer.Compose is CompositeOperator.Undefined or CompositeOperator.No
+                    ? CompositeOperator.Over
+                    : layer.Compose;
                 canvas.Composite(layer, layer.Page.X, layer.Page.Y, op);
             }
             EnsureParentDirectory(outPath);

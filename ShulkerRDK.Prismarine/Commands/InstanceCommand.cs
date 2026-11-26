@@ -388,7 +388,20 @@ public static class InstanceCommand {
             return;
         }
 
-        string key = parsed.Positionals[0];
+        string rawKey = parsed.Positionals[0];
+        if (!InstanceService.TryCanonicalizeKey(rawKey, out string key)) {
+            ct.WriteLine($"&c无效的实例标识&8[&c{InstanceService.SanitizeForTerminal(rawKey)}&8]", Terminal.MessageType.Error);
+            return;
+        }
+        if (!InstanceService.Exists(key)) {
+            ct.WriteLine($"&c实例不存在&8[&7{key}&8]", Terminal.MessageType.Error);
+            return;
+        }
+        if (InstanceService.IsRunning(key)) {
+            ct.WriteLine($"&c实例正在运行或部署中, 无法删除&8[&7{key}&8]", Terminal.MessageType.Error);
+            return;
+        }
+
         if (!parsed.Yes) {
             if (Console.IsInputRedirected) {
                 ct.WriteLine("&c非交互模式下删除实例需指定 --yes", Terminal.MessageType.Error);

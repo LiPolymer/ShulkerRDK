@@ -257,7 +257,11 @@ internal sealed class TextureCanvas : IDisposable {
 
     static bool PowerOfTwo(int value) => value > 0 && (value & (value - 1)) == 0;
 
+    bool _disposed;
+
     public void Dispose() {
+        if (_disposed) return;
+        _disposed = true;
         if (!ReferenceEquals(_canvas, _source)) _canvas.Dispose();
         _source.Dispose();
     }

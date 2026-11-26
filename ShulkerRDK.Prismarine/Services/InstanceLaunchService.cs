@@ -234,7 +234,7 @@ public static class InstanceLaunchService {
             return true;
         } catch (OperationCanceledException) {
             ct.WriteLine($"&e游戏已停止 &8[&7{key}&8]", Terminal.MessageType.Warn);
-            return false;
+            return true;
         } catch (ProcessFaultedException pfe) {
             ct.WriteLine($"&c游戏异常退出 &8[&c退出码 {pfe.ExitCode}&8]", Terminal.MessageType.Error);
             return false;

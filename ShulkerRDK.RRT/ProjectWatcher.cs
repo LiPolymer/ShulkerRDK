@@ -8,6 +8,9 @@ public static class ProjectWatcher {
     const string LvtPath = "./shulker/tasks/hotDeploy.lvt";
     static readonly ChainedTerminal Ct = new ChainedTerminal("&9RRT").Chain("&b&oPW");
     static readonly Lock WatcherLock = new();
+    static readonly StringComparison PathComparison = OperatingSystem.IsWindows()
+        ? StringComparison.OrdinalIgnoreCase
+        : StringComparison.Ordinal;
     static readonly StringComparer PathComparer = OperatingSystem.IsWindows()
         ? StringComparer.OrdinalIgnoreCase
         : StringComparer.Ordinal;
@@ -16,7 +19,9 @@ public static class ProjectWatcher {
     static FileSystemWatcher? _watcher;
     static Timer? _debounceTimer;
     static Regex? _eventRegex;
+    static long _generation;
     static bool _isExecuting;
+    static bool _timerFiredWhileExecuting;
 
     public static ShulkerContext? Context { private get; set; }
 
@@ -40,7 +45,11 @@ public static class ProjectWatcher {
             return;
         }
 
-        string target = sc.ProjectConfig!.RootPath;
+        string? target = Tools.CheckParamLength(args, 3) ? args[3] : sc.ProjectConfig?.RootPath;
+        if (string.IsNullOrWhiteSpace(target)) {
+            ct.WriteLine("&c未加载项目配置且未指定监视目录", Terminal.MessageType.Error);
+            return;
+        }
         Regex? filterRegex = null;
         if (Tools.CheckParamLength(args, 2)) {
             try {
@@ -49,9 +58,6 @@ public static class ProjectWatcher {
                 ct.WriteLine($"&c无效的过滤正则表达式&8[&c{ex.Message}&8]", Terminal.MessageType.Error);
                 return;
             }
-        }
-        if (Tools.CheckParamLength(args, 3)) {
-            target = args[3];
         }
 
         StartWatching(target, filterRegex, ct);
@@ -66,9 +72,11 @@ public static class ProjectWatcher {
         }
 
         lock (WatcherLock) {
+            long gen = ++_generation;
             _eventRegex = filterRegex;
+            _timerFiredWhileExecuting = false;
             PendingEvents.Clear();
-            _debounceTimer = new Timer(OnDebounceElapsed, null, Timeout.Infinite, Timeout.Infinite);
+            _debounceTimer = new Timer(OnDebounceElapsed, gen, Timeout.Infinite, Timeout.Infinite);
             _watcher = new FileSystemWatcher {
                 Path = folderPath,
                 IncludeSubdirectories = true,
@@ -91,11 +99,13 @@ public static class ProjectWatcher {
         FileSystemWatcher? watcherToDispose;
         Timer? timerToDispose;
         lock (WatcherLock) {
+            _generation++;
             watcherToDispose = _watcher;
             timerToDispose = _debounceTimer;
             _watcher = null;
             _debounceTimer = null;
             _eventRegex = null;
+            _timerFiredWhileExecuting = false;
             PendingEvents.Clear();
         }
         if (watcherToDispose == null && timerToDispose == null) return;
@@ -118,8 +128,8 @@ public static class ProjectWatcher {
 
     static bool IsInsideDirectory(string path, string dir) {
         string fullDir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(dir));
-        return path.Equals(fullDir, StringComparison.OrdinalIgnoreCase)
-            || path.StartsWith(fullDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+        return path.Equals(fullDir, PathComparison)
+            || path.StartsWith(fullDir + Path.DirectorySeparatorChar, PathComparison);
     }
 
     static void OnFileChanged(object sender, FileSystemEventArgs e) {
@@ -145,7 +155,7 @@ public static class ProjectWatcher {
         Regex? regex = _eventRegex;
         if (regex != null && !regex.IsMatch($"renamed|{e.FullPath}")) return;
         Ct.WriteLine("&7CAPTURED", Terminal.MessageType.Debug);
-        ScheduleDebounce(Path.GetFullPath(e.FullPath), evt);
+        ScheduleDebounce(Path.GetFullPath(e.FullPath), evt, Path.GetFullPath(e.OldFullPath));
     }
 
     static void OnError(object sender, ErrorEventArgs e) {
@@ -154,19 +164,27 @@ public static class ProjectWatcher {
         Terminal.Write("&8[&c结束&7>&e");
     }
 
-    static void ScheduleDebounce(string fileKey, string evt) {
+    static void ScheduleDebounce(string fileKey, string evt, string? removeKey = null) {
         lock (WatcherLock) {
             if (_watcher == null) return;
+            if (removeKey != null) PendingEvents.Remove(removeKey);
             PendingEvents[fileKey] = evt;
+            _timerFiredWhileExecuting = false;
             _debounceTimer?.Change(800, Timeout.Infinite);
         }
     }
 
     static void OnDebounceElapsed(object? state) {
+        long gen = state is long g ? g : -1;
         List<string> batch;
         lock (WatcherLock) {
-            if (_watcher == null || _isExecuting || PendingEvents.Count == 0) return;
+            if (_watcher == null || gen != _generation || PendingEvents.Count == 0) return;
+            if (_isExecuting) {
+                _timerFiredWhileExecuting = true;
+                return;
+            }
             _isExecuting = true;
+            _timerFiredWhileExecuting = false;
             batch = [.. PendingEvents.Values];
             PendingEvents.Clear();
         }
@@ -174,7 +192,11 @@ public static class ProjectWatcher {
         while (true) {
             foreach (string evt in batch) {
                 lock (WatcherLock) {
-                    if (_watcher == null) {
+                    if (_watcher == null || gen != _generation) {
+                        if (_watcher != null && _timerFiredWhileExecuting && PendingEvents.Count > 0) {
+                            _timerFiredWhileExecuting = false;
+                            _debounceTimer?.Change(0, Timeout.Infinite);
+                        }
                         _isExecuting = false;
                         return;
                     }
@@ -188,10 +210,15 @@ public static class ProjectWatcher {
             }
 
             lock (WatcherLock) {
-                if (_watcher != null && PendingEvents.Count > 0) {
+                if (_watcher != null && gen == _generation && _timerFiredWhileExecuting && PendingEvents.Count > 0) {
+                    _timerFiredWhileExecuting = false;
                     batch = [.. PendingEvents.Values];
                     PendingEvents.Clear();
                     continue;
+                }
+                if (_watcher != null && gen != _generation && _timerFiredWhileExecuting && PendingEvents.Count > 0) {
+                    _timerFiredWhileExecuting = false;
+                    _debounceTimer?.Change(0, Timeout.Infinite);
                 }
                 _isExecuting = false;
                 break;

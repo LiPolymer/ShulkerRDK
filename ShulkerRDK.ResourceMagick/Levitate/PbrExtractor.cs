@@ -35,11 +35,13 @@ public static class PbrExtractor {
             }
         } else if (File.Exists(psdPath)) {
             string imagePath;
+            string stem = Path.GetFileNameWithoutExtension(psdPath);
             if (args.Length > 2) {
-                imagePath = args[2];
+                imagePath = Directory.Exists(args[2]) || args[2].EndsWith('/') || args[2].EndsWith('\\')
+                    ? Path.Combine(args[2], stem)
+                    : args[2];
             } else {
                 string? dir = Path.GetDirectoryName(psdPath);
-                string stem = Path.GetFileNameWithoutExtension(psdPath);
                 imagePath = string.IsNullOrEmpty(dir) ? stem : Path.Combine(dir, stem);
             }
             ec.Logger.WriteLine($"&7正在分离&8[&7{psdPath}&8]>[&7{imagePath}&8_*.png]");

@@ -76,6 +76,7 @@ static class Program {
             }
             InteractLoop();
         }
+        UnLoadExtensions();
     }
 
     static bool DonateRecommendation() {
@@ -147,7 +148,10 @@ static class Program {
         while (true) {
             Terminal.Write("&6>&e");
             string? cmd = Console.ReadLine();
-            if (cmd == null) break;
+            if (cmd == null) {
+                Terminal.Write("&r");
+                break;
+            }
             Terminal.Write("&r");
             string[] cmdArg = Tools.ResolveArgs(cmd);
             if (cmdArg.Length == 0) continue;

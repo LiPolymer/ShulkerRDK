@@ -53,7 +53,12 @@ public class NetworkFile {
                 Directory.CreateDirectory(targetDir);
             }
             if (file.Sha1 != null) {
-                string cachedFile = Path.Combine(LocalPath,file.Sha1);
+                if (file.Sha1.Length != 40 || !file.Sha1.All(char.IsAsciiHexDigit)) {
+                    ct?.WriteLine($"&c无效的 SHA-1 校验和&8[&7{filePath}&8]", Terminal.MessageType.Error);
+                    continue;
+                }
+                string normalizedSha1 = file.Sha1.ToLowerInvariant();
+                string cachedFile = Path.Combine(LocalPath, normalizedSha1);
                 if (!File.Exists(cachedFile)) {
                     ct?.WriteLine($"&7正在下载 &8[&7{file.Link}&8]");
                     if (!Directory.Exists(LocalPath)) {
@@ -64,7 +69,7 @@ public class NetworkFile {
                         continue;
                     }
                     string actualSha1 = Tools.GetSha1(cachedFile);
-                    if (!string.Equals(actualSha1, file.Sha1, StringComparison.OrdinalIgnoreCase)) {
+                    if (!string.Equals(actualSha1, normalizedSha1, StringComparison.OrdinalIgnoreCase)) {
                         File.Delete(cachedFile);
                         ct?.WriteLine($"&c校验和不匹配&8[&7{file.Link}&8]", Terminal.MessageType.Error);
                         continue;

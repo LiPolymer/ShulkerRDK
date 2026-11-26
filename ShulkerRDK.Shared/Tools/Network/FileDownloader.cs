@@ -102,7 +102,7 @@ public static class FileDownloader {
         if (bypass) return;
         const int progressBarLength = 50;
         double progress = (double)bytesReceived / totalBytes;
-        int filledBlocks = (int)(progress * progressBarLength);
+        int filledBlocks = Math.Clamp((int)(progress * progressBarLength), 0, progressBarLength);
 
         // 创建进度条字符串
         string progressBar = $"&8/&7{new string('/',filledBlocks)}" +

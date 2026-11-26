@@ -245,13 +245,22 @@ internal static class ForwardTexturePasses {
     static void ImageFormats(MigrationContext ctx) {
         string[] extensions = [".jpg", ".jpeg", ".raw", ".ico", ".bmp"];
         foreach (string file in ctx.Vfs.Files(Textures.TrimEnd('/'))) {
-            if (!extensions.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase)) continue;
+            string ext = Path.GetExtension(file);
+            if (!extensions.Contains(ext, StringComparer.OrdinalIgnoreCase)) continue;
             string destination = file[..file.LastIndexOf('.')] + ".png";
             if (ctx.Vfs.FileExists(destination)) {
                 throw new IOException($"图片格式转换为 PNG 时会覆盖已存在文件 \"{destination}\"。");
             }
+            MagickFormat format = ext.ToLowerInvariant() switch {
+                ".jpg" or ".jpeg" => MagickFormat.Jpeg,
+                ".ico" => MagickFormat.Ico,
+                ".bmp" => MagickFormat.Bmp,
+                _ => MagickFormat.Unknown
+            };
             using Stream input = ctx.Vfs.OpenRead(file);
-            using MagickImage image = new(input);
+            using MagickImage image = format != MagickFormat.Unknown
+                ? new MagickImage(input, new MagickReadSettings { Format = format })
+                : new MagickImage(input);
             using MemoryStream ms = new();
             image.Write(ms, MagickFormat.Png);
             ctx.Vfs.WriteBytes(destination, ms.ToArray(), isConvertedImage: true);

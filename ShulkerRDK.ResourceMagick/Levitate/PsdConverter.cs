@@ -28,11 +28,13 @@ public static class PsdConverter {
             }
         } else if (File.Exists(psdPath)) {
             string imagePath;
+            string fileName = Path.GetFileNameWithoutExtension(psdPath) + ".png";
             if (args.Length > 2) {
-                imagePath = args[2];
+                imagePath = Directory.Exists(args[2]) || args[2].EndsWith('/') || args[2].EndsWith('\\')
+                    ? Path.Combine(args[2], fileName)
+                    : args[2];
             } else {
                 string? dir = Path.GetDirectoryName(psdPath);
-                string fileName = Path.GetFileNameWithoutExtension(psdPath) + ".png";
                 imagePath = string.IsNullOrEmpty(dir) ? fileName : Path.Combine(dir, fileName);
             }
             Shared.EnsureParentDirectory(imagePath);

@@ -63,7 +63,7 @@ internal sealed class ResourceRenamePass : IMigrationPass {
             }
         }
 
-        if ((ctx.Forward && ctx.Applies(McProtocol.V1_15)) || (!ctx.Forward && ctx.Crosses(McProtocol.V1_16))) {
+        if (ctx.Applies(McProtocol.V1_15)) {
             MoveEntity(ctx, "iron_golem");
         }
         if (ctx.Crosses(McProtocol.V1_17)) {
