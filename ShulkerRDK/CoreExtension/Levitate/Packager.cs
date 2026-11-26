@@ -34,8 +34,8 @@ public static class Packager {
         }
         ec.Logger.WriteLine($"&7正在创建&8[&7{fileType}&8]&7文件&8[&7{ingredientPath}&8]>&8[&7{outPath}&8]");
         string? dir = Path.GetDirectoryName(outPath);
-        if (!Directory.Exists(dir) & dir != null & dir != string.Empty) {
-            Directory.CreateDirectory(dir!);
+        if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) {
+            Directory.CreateDirectory(dir);
         }
         if (File.Exists(outPath)) {
             File.Delete(outPath);

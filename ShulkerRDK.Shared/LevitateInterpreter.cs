@@ -30,7 +30,8 @@ public class LevitateInterpreter {
     readonly Dictionary<string,string> _vars = [];
 
     public void RunFromFile(string path) {
-        Run(File.ReadAllLines(path),System.IO.Path.GetDirectoryName(path)!,System.IO.Path.GetFileNameWithoutExtension(path));
+        string? dir = Path.GetDirectoryName(path);
+        Run(File.ReadAllLines(path), string.IsNullOrEmpty(dir) ? "./" : dir, Path.GetFileNameWithoutExtension(path));
     }
 
     void Run(string[] sentences,string workingDir = "./",string name = "???",bool catchExecutionError = true) {
@@ -39,11 +40,12 @@ public class LevitateInterpreter {
         foreach (string sentence in sentences) {
             try {
                 index++;
-                if (sentence.StartsWith('#') | sentence.StartsWith(' ') | sentence == "") continue;
+                string trimmed = sentence.TrimStart();
+                if (trimmed.Length == 0 || trimmed.StartsWith('#')) continue;
 
                 //// 处理插入内容
                 // 注入变量
-                string postVariable = Tools.EscapeDictResolver(sentence,_vars,"^");
+                string postVariable = Tools.EscapeDictResolver(trimmed,_vars,"^");
                 // 注入别名
                 postVariable = Tools.AliasResolver(postVariable,Aliases);
                 // 注入环境变量
@@ -100,7 +102,7 @@ public class LevitateInterpreter {
         return null;
     }
     
-    static readonly string CheckpointPath = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData) + @"\ShulkerRDK\executionCount.dat";
+    static readonly string CheckpointPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ShulkerRDK", "executionCount.dat");
     static void CountExecution() {
         try {
             if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) return;

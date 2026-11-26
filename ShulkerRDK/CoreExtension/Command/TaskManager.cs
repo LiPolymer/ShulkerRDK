@@ -33,7 +33,7 @@ public static class TaskManager {
                 tasks.Add(Path.GetFileName(lvtFile),lvtFile);
             }
             if (tasks.TryGetValue(subCommand + ".lvt",out string? task)) {
-                new LevitateInterpreter(Program.Context).RunFromFile(task);
+                new LevitateInterpreter(shulkerContext).RunFromFile(task);
             } else {
                 Terminal.WriteLine("&e&lTask",$"&7未知的次级命令或任务&8[&7{args[0]} &c{subCommand}&8]", Terminal.MessageType.Warn);
             }
