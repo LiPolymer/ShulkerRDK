@@ -109,15 +109,15 @@ mrvc <源包> <目标包> [原版本] <目标版本>
 
 - **`<源包>`**: 可以是完整资源包目录 (含 `pack.mcmeta`)、纯 `assets` 内容目录, 或 `.zip` 压缩包
 - **`<目标包>`**: 路径以 `.zip` 结尾时直接输出压缩包, 否则输出为目录 *(目标路径不能已经存在, 也不会修改原包)*
-- **`[原版本]`**: 可选的**源包格式编号**。若源包根目录有 `pack.mcmeta` 且写明了唯一格式号, 可省略；如果源包没有 `pack.mcmeta` (例如只给了一层纯 `assets` 目录), 或 `pack.mcmeta` 里写的是跨版本范围 (`supported_formats`), 就必须手动填上原版本
-- **`<目标版本>`**: 必填的目标**资源包格式编号** *(注意是 `pack_format`, 不是游戏版本号, 如 `15`、`34`、`46`、`75`)*
+- **`[原版本]`**: 可选的源包版本。支持填写**资源包格式编号** *(如 `15`、`69.0`)* 或 **Minecraft 游戏版本** *(如 `1.8.9`、`1.12.2`、`1.20.1`)*。若源包根目录有 `pack.mcmeta` 且写明了唯一格式号, 可省略；如果源包没有 `pack.mcmeta`, 或 `pack.mcmeta` 里写的是跨版本范围 (`supported_formats`), 就必须手动填上原版本
+- **`<目标版本>`**: 必填的目标版本 *(同样支持 `pack_format` 或 Minecraft 游戏版本号, 如 `46`、`69.0`、`1.21.4`)*
 
 ```lvt
 # 目录 -> zip (自动读取 pack.mcmeta 里的原版本)
 mrvc "src/resource pack" "build/converted.zip" 46
 
-# zip -> 目录 (手动指定原版本 3, 迁移到版本 4)
-mrvc "legacy.zip" "build/modern" 3 4
+# zip -> 目录 (使用游戏版本号指定原版本与目标版本)
+mrvc "legacy.zip" "build/modern" 1.12.2 1.21.4
 
 # 纯 assets 目录 -> 纯 assets 目录 (无 pack.mcmeta 时保持纯 assets 结构, 需指定原版本)
 mrvc "src/assets" "build/converted" 15 75
