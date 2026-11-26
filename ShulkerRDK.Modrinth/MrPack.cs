@@ -34,7 +34,7 @@ public class MrPack {
         [JsonPropertyName("downloads")]
         public required List<string> Downloads;
         [JsonPropertyName("fileSize")]
-        public required int FileSize;
+        public required long FileSize;
         
         public class HashesTable {
             [JsonPropertyName("sha512")]
