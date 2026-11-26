@@ -119,8 +119,8 @@ internal sealed class PackVfs {
         _entries[path] = new JsonEntry(data.DeepClone());
     }
 
-    public void WriteBytes(string path, byte[] bytes, bool isConvertedImage = false) {
-        EnsureValidWritableTarget(path, overwrite: true);
+    public void WriteBytes(string path, byte[] bytes, bool isConvertedImage = false, bool overwrite = true) {
+        EnsureValidWritableTarget(path, overwrite);
         _entries[path] = new BytesEntry(bytes);
         if (isConvertedImage) ConvertedImages++;
     }

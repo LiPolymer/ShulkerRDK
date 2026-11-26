@@ -18,10 +18,13 @@ public static partial class Convert {
             bool destroySource = true;
             if (args.Length > 2) {
                 outputPath = args[2];
+                StringComparison pathComparison = OperatingSystem.IsWindows()
+                    ? StringComparison.OrdinalIgnoreCase
+                    : StringComparison.Ordinal;
                 destroySource = string.Equals(
                     Path.TrimEndingDirectorySeparator(Path.GetFullPath(args[1])),
                     Path.TrimEndingDirectorySeparator(Path.GetFullPath(args[2])),
-                    StringComparison.OrdinalIgnoreCase);
+                    pathComparison);
             }
 
             ec.Logger.WriteLine($"&7正在转换&8[&7{inputPath}&8]>[&7{outputPath}&8]");

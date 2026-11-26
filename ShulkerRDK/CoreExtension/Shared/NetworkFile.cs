@@ -11,7 +11,7 @@ public class NetworkFile {
         const string cache = "./shulker/local/cache/netFile.analyzing";
         string opath = $"{path}.nfm";
         ct?.WriteLine($"&7正在获取文件&8[&7{url}&8]");
-        if (!FileDownloader.DownloadFile(url,cache)) {
+        if (!FileDownloader.TryDownloadFile(url,cache)) {
             ct?.WriteLine($"&c获取文件失败&8[&7{url}&8]", Terminal.MessageType.Error);
             return;
         }
@@ -59,7 +59,7 @@ public class NetworkFile {
                     if (!Directory.Exists(LocalPath)) {
                         Directory.CreateDirectory(LocalPath);
                     }
-                    if (!FileDownloader.DownloadFile(file.Link,cachedFile)) {
+                    if (!FileDownloader.TryDownloadFile(file.Link,cachedFile)) {
                         ct?.WriteLine($"&c下载失败&8[&7{file.Link}&8]", Terminal.MessageType.Error);
                         continue;
                     }
@@ -73,7 +73,7 @@ public class NetworkFile {
                 File.Copy(cachedFile,destPath,true);
             } else {
                 ct?.WriteLine($"&7正在下载 &8[&7{file.Link}&8]");
-                if (!FileDownloader.DownloadFile(file.Link,destPath)) {
+                if (!FileDownloader.TryDownloadFile(file.Link,destPath)) {
                     ct?.WriteLine($"&c下载失败&8[&7{file.Link}&8]", Terminal.MessageType.Error);
                     continue;
                 }

@@ -13,7 +13,11 @@ public static class FileDownloader {
         return client;
     }
 
-    public static bool DownloadFile(string fileUrl,string destinationPath,bool progBar = true) {
+    public static void DownloadFile(string fileUrl,string destinationPath,bool progBar = true) {
+        TryDownloadFile(fileUrl,destinationPath,progBar);
+    }
+
+    public static bool TryDownloadFile(string fileUrl,string destinationPath,bool progBar = true) {
         string tempPath = destinationPath + ".tmp";
         try {
             string? dir = Path.GetDirectoryName(destinationPath);

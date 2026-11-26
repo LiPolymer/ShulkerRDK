@@ -61,44 +61,75 @@ public static class InstanceSyncService {
         bool hasImport = Directory.Exists(srcImport);
         bool alreadyExists = InstanceService.Exists(canonicalKey);
 
+        if (hasImport) {
+            try {
+                EnsureNoNestedReparsePoints(srcImport, "源");
+                if (alreadyExists) {
+                    EnsureNoNestedReparsePoints(PathDef.Default.DirectoryOfImport(canonicalKey), "目标");
+                }
+            } catch (Exception ex) {
+                ct.WriteLine($"&c导入目录预检失败&8[&c{InstanceService.SanitizeForTerminal(ex.Message)}&8]", Terminal.MessageType.Error);
+                return null;
+            }
+        }
+
         ReservedKey? reserved = alreadyExists ? null : TridentServices.ProfileManager.RequestKey(canonicalKey);
         string actualKey = reserved?.Key ?? canonicalKey;
 
         MirrorStats? mirrorStats = null;
         string destImport = PathDef.Default.DirectoryOfImport(actualKey);
-        if (hasImport) {
-            try {
-                mirrorStats = MirrorDirectory(srcImport, destImport, deleteStale: true);
-            } catch (Exception ex) {
-                ct.WriteLine($"&c同步导入目录失败&8[&c{InstanceService.SanitizeForTerminal(ex.Message)}&8]", Terminal.MessageType.Error);
-                return null;
+        List<string> changedRelFiles = [];
+        List<string> deletedRelFiles = [];
+        try {
+            if (hasImport) {
+                try {
+                    mirrorStats = MirrorDirectory(
+                        srcImport,
+                        destImport,
+                        deleteStale: true,
+                        changedSink: changedRelFiles,
+                        deletedSink: deletedRelFiles);
+                } catch (Exception ex) {
+                    ct.WriteLine($"&c同步导入目录失败&8[&c{InstanceService.SanitizeForTerminal(ex.Message)}&8]", Terminal.MessageType.Error);
+                    return null;
+                }
             }
-        }
 
-        if (reserved is not null) {
-            TridentServices.ProfileManager.Add(reserved, incoming);
-            if (key != null && !string.Equals(actualKey, key.Trim(), StringComparison.Ordinal)) {
-                ct.WriteLine($"&e实例标识已规范化&8[&7{key.Trim()} &8→ &b{actualKey}&8]", Terminal.MessageType.Warn);
+            if (reserved is not null) {
+                TridentServices.ProfileManager.Add(reserved, incoming);
+                if (key != null && !string.Equals(actualKey, key.Trim(), StringComparison.Ordinal)) {
+                    ct.WriteLine($"&e实例标识已规范化&8[&7{key.Trim()} &8→ &b{actualKey}&8]", Terminal.MessageType.Warn);
+                }
+            } else {
+                ProfileGuard guard = TridentServices.ProfileManager.GetMutable(actualKey);
+                try {
+                    guard.Value.Name = incoming.Name;
+                    guard.Value.Setup = incoming.Setup;
+                    guard.Value.Overrides = new Dictionary<string, object>(incoming.Overrides);
+                } finally {
+                    guard.DisposeAsync().AsTask().GetAwaiter().GetResult();
+                }
             }
-        } else {
-            ProfileGuard guard = TridentServices.ProfileManager.GetMutable(actualKey);
-            try {
-                guard.Value.Name = incoming.Name;
-                guard.Value.Setup = incoming.Setup;
-                guard.Value.Overrides = new Dictionary<string, object>(incoming.Overrides);
-            } finally {
-                guard.DisposeAsync().AsTask().GetAwaiter().GetResult();
-            }
-        }
 
-        if (mirrorStats is { } stats) {
-            int propagated = PropagateImportChangesToBuild(actualKey, destImport, stats.ChangedRelativePaths, stats.DeletedRelativePaths);
-            string buildNote = propagated > 0 ? $"&7 / 更新构建 &b{propagated}" : "";
-            ct.WriteLine(
-                $"&a已同步整合包 &8[&b{actualKey}&8] &7MC &b{incoming.Setup.Version} &8/ &b{LoaderResolver.FormatDisplay(incoming.Setup.Loader)} &8(&7复制 &b{stats.Copied}&7 / 跳过 &7{stats.Skipped}&7 / 清理 &7{stats.Deleted}{buildNote}&8)");
-        } else {
-            ct.WriteLine(
-                $"&a已同步档案 &8[&b{actualKey}&8] &7MC &b{incoming.Setup.Version} &8/ &b{LoaderResolver.FormatDisplay(incoming.Setup.Loader)}");
+            if (mirrorStats is { } stats) {
+                int propagated = PropagateImportChangesToBuild(actualKey, destImport, changedRelFiles, deletedRelFiles);
+                changedRelFiles.Clear();
+                deletedRelFiles.Clear();
+                string buildNote = propagated > 0 ? $"&7 / 更新构建 &b{propagated}" : "";
+                ct.WriteLine(
+                    $"&a已同步整合包 &8[&b{actualKey}&8] &7MC &b{incoming.Setup.Version} &8/ &b{LoaderResolver.FormatDisplay(incoming.Setup.Loader)} &8(&7复制 &b{stats.Copied}&7 / 跳过 &7{stats.Skipped}&7 / 清理 &7{stats.Deleted}{buildNote}&8)");
+            } else {
+                ct.WriteLine(
+                    $"&a已同步档案 &8[&b{actualKey}&8] &7MC &b{incoming.Setup.Version} &8/ &b{LoaderResolver.FormatDisplay(incoming.Setup.Loader)}");
+            }
+        } finally {
+            if (changedRelFiles.Count > 0 || deletedRelFiles.Count > 0) {
+                try {
+                    PropagateImportChangesToBuild(actualKey, destImport, changedRelFiles, deletedRelFiles);
+                } catch {
+                    // 尽力将已写入或删除的 import 变更同步到 build，避免重试时遗漏
+                }
+            }
         }
 
         return actualKey;
@@ -125,9 +156,18 @@ public static class InstanceSyncService {
         }
 
         string destImport = PathDef.Default.DirectoryOfImport(canonicalKey);
+        List<string> changedRelFiles = [];
+        List<string> deletedRelFiles = [];
         try {
-            MirrorStats stats = MirrorDirectory(srcDir, destImport, deleteStale: clean);
-            int propagated = PropagateImportChangesToBuild(canonicalKey, destImport, stats.ChangedRelativePaths, stats.DeletedRelativePaths);
+            MirrorStats stats = MirrorDirectory(
+                srcDir,
+                destImport,
+                deleteStale: clean,
+                changedSink: changedRelFiles,
+                deletedSink: deletedRelFiles);
+            int propagated = PropagateImportChangesToBuild(canonicalKey, destImport, changedRelFiles, deletedRelFiles);
+            changedRelFiles.Clear();
+            deletedRelFiles.Clear();
             string buildNote = propagated > 0 ? $"&7 / 更新构建 &b{propagated}" : "";
             ct.WriteLine(
                 $"&a已同步导入目录 &8[&b{canonicalKey}&8] &8(&7复制 &b{stats.Copied}&7 / 跳过 &7{stats.Skipped}" +
@@ -136,6 +176,14 @@ public static class InstanceSyncService {
         } catch (Exception ex) {
             ct.WriteLine($"&c同步导入目录失败&8[&c{InstanceService.SanitizeForTerminal(ex.Message)}&8]", Terminal.MessageType.Error);
             return false;
+        } finally {
+            if (changedRelFiles.Count > 0 || deletedRelFiles.Count > 0) {
+                try {
+                    PropagateImportChangesToBuild(canonicalKey, destImport, changedRelFiles, deletedRelFiles);
+                } catch {
+                    // 尽力将已写入或删除的 import 变更同步到 build，避免重试时遗漏
+                }
+            }
         }
     }
 
@@ -377,30 +425,52 @@ public static class InstanceSyncService {
         return false;
     }
 
+    static void EnsureNoNestedReparsePoints(string rootDir, string roleLabel = "目标") {
+        string fullRoot = Path.GetFullPath(rootDir);
+        if (IsReparsePointOrLink(fullRoot)) {
+            throw new InvalidDataException($"{roleLabel}根目录不允许为符号链接或重解析点: {fullRoot}");
+        }
+
+        if (!Directory.Exists(fullRoot)) return;
+
+        Stack<DirectoryInfo> pending = new();
+        pending.Push(new DirectoryInfo(fullRoot));
+        while (pending.TryPop(out DirectoryInfo? dir)) {
+            foreach (FileSystemInfo entry in dir.EnumerateFileSystemInfos()) {
+                if (IsReparsePointOrLink(entry)) {
+                    throw new InvalidDataException($"{roleLabel}目录内不允许存在符号链接或重解析点: {entry.FullName}");
+                }
+
+                if (entry is DirectoryInfo subDir) {
+                    pending.Push(subDir);
+                }
+            }
+        }
+    }
+
     static MirrorStats MirrorDirectory(
         string srcDir,
         string destDir,
         bool deleteStale,
-        IReadOnlyCollection<string>? preserveFileNames = null) {
+        IReadOnlyCollection<string>? preserveFileNames = null,
+        List<string>? changedSink = null,
+        List<string>? deletedSink = null) {
         string fullSrcRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(srcDir));
         string fullDestRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(destDir));
 
         if (File.Exists(fullDestRoot)) {
             throw new InvalidDataException($"目标目录路径被文件占用: {fullDestRoot}");
         }
-        if (IsReparsePointOrLink(fullSrcRoot)) {
-            throw new InvalidDataException($"源根目录不允许为符号链接或重解析点: {fullSrcRoot}");
-        }
-        if (IsReparsePointOrLink(fullDestRoot)) {
-            throw new InvalidDataException($"目标根目录不允许为符号链接或重解析点: {fullDestRoot}");
-        }
 
+        // 先对源子树和目标子树做完整非跟随预检，存在任何符号链接/junction 时直接拒绝，不产生任何半写状态。
+        EnsureNoNestedReparsePoints(fullSrcRoot, "源");
+        EnsureNoNestedReparsePoints(fullDestRoot, "目标");
         EnsureRealDirectoryChain(fullDestRoot, fullDestRoot);
 
         int copied = 0, skipped = 0, deleted = 0;
         HashSet<string> sourceRelFiles = new(FileHelper.PathComparer);
-        List<string> changedRelFiles = [];
-        List<string> deletedRelFiles = [];
+        List<string> changedRelFiles = changedSink ?? [];
+        List<string> deletedRelFiles = deletedSink ?? [];
         HashSet<string>? preserveSet = preserveFileNames != null
             ? new HashSet<string>(preserveFileNames, StringComparer.OrdinalIgnoreCase)
             : null;

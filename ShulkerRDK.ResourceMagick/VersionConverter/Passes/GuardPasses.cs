@@ -17,9 +17,9 @@ internal sealed class RejectUnsupportedBackwardsPass : IMigrationPass {
 
     public void Execute(MigrationContext ctx) {
         if (ctx.Crosses(McProtocol.V1_20)) {
-            string[] titles = ctx.Vfs.Files(McResource.Root + "textures/gui/title", "minecraft.png", recursive: false);
-            if (titles.Length > 0) {
-                throw McResource.Unsupported("从 1.20 标题贴图逆向重建旧版标题图集", titles);
+            const string title = McResource.Root + "textures/gui/title/minecraft.png";
+            if (ctx.Vfs.FileExists(title)) {
+                throw McResource.Unsupported("从 1.20 标题贴图逆向重建旧版标题图集", [title]);
             }
         }
 

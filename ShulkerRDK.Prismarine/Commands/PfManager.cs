@@ -303,6 +303,14 @@ public static class PfManager {
                     string destPath = Path.Combine(outputDir,relativePath);
                     if (destPath.EndsWith(Extension,StringComparison.OrdinalIgnoreCase)) {
                         destPath = destPath[..^Extension.Length];
+                    } else {
+                        string? baseDir = Path.GetDirectoryName(destPath);
+                        destPath = string.IsNullOrEmpty(baseDir) ? resolved.FileName : Path.Combine(baseDir,resolved.FileName);
+                    }
+                    if (FileHelper.IsPathEquivalent(file,destPath)) {
+                        ct.WriteLine($"&c输出路径与描述文件相同，已跳过&8[&7{Path.GetFileName(file)}&8]",Terminal.MessageType.Error);
+                        failed++;
+                        continue;
                     }
 
                     string? dir = Path.GetDirectoryName(destPath);
@@ -318,7 +326,7 @@ public static class PfManager {
                                      ? $"  &7缓存命中 &8[&b{resolved.FileName}&8]"
                                      : $"  &7下载 &8[&b{resolved.FileName}&8]");
 
-                    if (!cached && !FileDownloader.DownloadFile(resolved.Download.ToString(),cachePath)) {
+                    if (!cached && !FileDownloader.TryDownloadFile(resolved.Download.ToString(),cachePath)) {
                         ct.WriteLine($"&c下载失败&8[&7{resolved.FileName}&8]",Terminal.MessageType.Error);
                         failed++;
                         continue;

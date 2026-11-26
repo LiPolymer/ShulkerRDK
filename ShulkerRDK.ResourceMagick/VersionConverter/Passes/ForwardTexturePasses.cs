@@ -44,9 +44,9 @@ internal static class ForwardTexturePasses {
 
     public static readonly IMigrationPass PaintingsPass = new DelegateMigrationPass(
         "正向拆分 1.14 画作图集",
-        static ctx => ctx.Forward && ctx.ToProtocol >= McProtocol.V1_14_4 && ctx.MinimumSourceProtocol <= McProtocol.V1_13,
+        static ctx => ctx.Forward && ctx.ToProtocol >= McProtocol.V1_14 && ctx.MinimumSourceProtocol < McProtocol.V1_14,
         static ctx => {
-            WarnLegacyAlias(ctx, McProtocol.V1_14_4, Textures + "painting/paintings_kristoffer_zetterstrand.png");
+            WarnLegacyAlias(ctx, McProtocol.V1_14, Textures + "painting/paintings_kristoffer_zetterstrand.png");
             SliceHelper.Run(ctx, "paintings_kristoffer_zetterstrand.json", Textures + "painting", ignorePredicates: true);
         });
 

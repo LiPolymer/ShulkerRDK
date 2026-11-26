@@ -8,13 +8,15 @@ public static class ProjectWatcher {
     const string LvtPath = "./shulker/tasks/hotDeploy.lvt";
     static readonly ChainedTerminal Ct = new ChainedTerminal("&9RRT").Chain("&b&oPW");
     static readonly Lock WatcherLock = new();
+    static readonly StringComparer PathComparer = OperatingSystem.IsWindows()
+        ? StringComparer.OrdinalIgnoreCase
+        : StringComparer.Ordinal;
+    static readonly OrderedDictionary<string, string> PendingEvents = new(PathComparer);
 
     static FileSystemWatcher? _watcher;
     static Timer? _debounceTimer;
     static Regex? _eventRegex;
-    static string _pendingEvent = "";
     static bool _isExecuting;
-    static bool _rerunRequested;
 
     public static ShulkerContext? Context { private get; set; }
 
@@ -65,8 +67,7 @@ public static class ProjectWatcher {
 
         lock (WatcherLock) {
             _eventRegex = filterRegex;
-            _pendingEvent = "";
-            _rerunRequested = false;
+            PendingEvents.Clear();
             _debounceTimer = new Timer(OnDebounceElapsed, null, Timeout.Infinite, Timeout.Infinite);
             _watcher = new FileSystemWatcher {
                 Path = folderPath,
@@ -95,7 +96,7 @@ public static class ProjectWatcher {
             _watcher = null;
             _debounceTimer = null;
             _eventRegex = null;
-            _rerunRequested = false;
+            PendingEvents.Clear();
         }
         if (watcherToDispose == null && timerToDispose == null) return;
         ct?.WriteLine("&7停止监视...");
@@ -134,7 +135,7 @@ public static class ProjectWatcher {
         Regex? regex = _eventRegex;
         if (regex != null && !regex.IsMatch(evt)) return;
         Ct.WriteLine("&7CAPTURED", Terminal.MessageType.Debug);
-        ScheduleDebounce(evt);
+        ScheduleDebounce(Path.GetFullPath(e.FullPath), evt);
     }
 
     static void OnRenamed(object sender, RenamedEventArgs e) {
@@ -144,7 +145,7 @@ public static class ProjectWatcher {
         Regex? regex = _eventRegex;
         if (regex != null && !regex.IsMatch($"renamed|{e.FullPath}")) return;
         Ct.WriteLine("&7CAPTURED", Terminal.MessageType.Debug);
-        ScheduleDebounce(evt);
+        ScheduleDebounce(Path.GetFullPath(e.FullPath), evt);
     }
 
     static void OnError(object sender, ErrorEventArgs e) {
@@ -153,38 +154,43 @@ public static class ProjectWatcher {
         Terminal.Write("&8[&c结束&7>&e");
     }
 
-    static void ScheduleDebounce(string evt) {
+    static void ScheduleDebounce(string fileKey, string evt) {
         lock (WatcherLock) {
             if (_watcher == null) return;
-            _pendingEvent = evt;
+            PendingEvents[fileKey] = evt;
             _debounceTimer?.Change(800, Timeout.Infinite);
         }
     }
 
     static void OnDebounceElapsed(object? state) {
-        string evt;
+        List<string> batch;
         lock (WatcherLock) {
-            if (_watcher == null) return;
-            if (_isExecuting) {
-                _rerunRequested = true;
-                return;
-            }
+            if (_watcher == null || _isExecuting || PendingEvents.Count == 0) return;
             _isExecuting = true;
-            evt = _pendingEvent;
-            _rerunRequested = false;
+            batch = [.. PendingEvents.Values];
+            PendingEvents.Clear();
         }
 
         while (true) {
-            try {
-                ExecuteHotDeploy(evt);
-            } catch (Exception ex) {
-                Tools.DisplayException(ex, Ct, Terminal.MessageType.Error);
+            foreach (string evt in batch) {
+                lock (WatcherLock) {
+                    if (_watcher == null) {
+                        _isExecuting = false;
+                        return;
+                    }
+                }
+
+                try {
+                    ExecuteHotDeploy(evt);
+                } catch (Exception ex) {
+                    Tools.DisplayException(ex, Ct, Terminal.MessageType.Error);
+                }
             }
 
             lock (WatcherLock) {
-                if (_rerunRequested && _watcher != null) {
-                    evt = _pendingEvent;
-                    _rerunRequested = false;
+                if (_watcher != null && PendingEvents.Count > 0) {
+                    batch = [.. PendingEvents.Values];
+                    PendingEvents.Clear();
                     continue;
                 }
                 _isExecuting = false;

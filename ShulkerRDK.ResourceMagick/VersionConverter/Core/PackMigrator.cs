@@ -124,11 +124,14 @@ internal static class PackMigrator {
             }
 
             if (isMetadata) {
-                vfs.WriteBytes(vfsPath, rewrittenMetadata);
+                vfs.WriteBytes(vfsPath, rewrittenMetadata, overwrite: false);
                 copied++;
             } else if (convertTga) {
+                if (vfs.Exists(vfsPath)) {
+                    throw new InvalidDataException($"输出路径冲突：{vfsPath}");
+                }
                 byte[] pngBytes = ConvertTgaToPng(file);
-                vfs.WriteBytes(vfsPath, pngBytes);
+                vfs.WriteBytes(vfsPath, pngBytes, overwrite: false);
                 converted++;
             } else {
                 vfs.AddSourceFile(vfsPath, file.DiskPath, file.ArchiveEntry, file.Length);
@@ -235,11 +238,21 @@ internal static class PackMigrator {
         EnsureChainNoReparsePoints(parent);
 
         string[] outputPaths = [.. vfs.AllPaths.Order(StringComparer.Ordinal)];
-        HashSet<string> caseCheck = new(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> filesCase = new(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> dirsCase = new(StringComparer.OrdinalIgnoreCase);
         foreach (string path in outputPaths) {
             PackVfs.ValidatePath(path);
-            if (!caseCheck.Add(path)) {
+            if (!filesCase.Add(path) || dirsCase.Contains(path)) {
                 throw new InvalidDataException($"转换产物存在仅大小写不同的路径冲突，无法安全输出：{path}");
+            }
+            int slash = path.IndexOf('/');
+            while (slash >= 0) {
+                string dir = path[..slash];
+                if (filesCase.Contains(dir)) {
+                    throw new InvalidDataException($"转换产物存在忽略大小写的文件与目录冲突，无法安全输出：{path}");
+                }
+                dirsCase.Add(dir);
+                slash = path.IndexOf('/', slash + 1);
             }
         }
 

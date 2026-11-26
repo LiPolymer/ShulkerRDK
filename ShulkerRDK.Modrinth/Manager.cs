@@ -157,8 +157,9 @@ public class Manager {
             string relativePath = Path.GetRelativePath(input,file);
             string destPath = Path.Combine(output,relativePath);
             destPath = Path.ChangeExtension(destPath,null)!;
-            ManagedFileExport(file,destPath,true,ct);
-            if (destroySource) File.Delete(file);
+            if (ManagedFileExport(file,destPath,true,ct) && destroySource) {
+                File.Delete(file);
+            }
         }
         ct?.WriteLine("&7完成!");
     }
@@ -169,12 +170,12 @@ public class Manager {
         if (File.Exists(Path.Combine(LocalPath,index)) && !overwrite) return;
         File.Copy(input,Path.Combine(LocalPath,index),overwrite);
     }
-    void ManagedFileExport(string input,string output,bool overwrite = true,IChainedLikeTerminal? ct = null) {
+    bool ManagedFileExport(string input,string output,bool overwrite = true,IChainedLikeTerminal? ct = null) {
         if (!Directory.Exists(LocalPath)) Directory.CreateDirectory(LocalPath);
         string? outDir = Path.GetDirectoryName(output);
         if (!string.IsNullOrEmpty(outDir) && !Directory.Exists(outDir)) Directory.CreateDirectory(outDir);
         MrHostedFile mrf = JsonSerializer.Deserialize<MrHostedFile>(File.ReadAllText(input))!;
-        if (File.Exists(output) && !overwrite) return;
+        if (File.Exists(output) && !overwrite) return true;
         ct?.WriteLine($"&7正在补全 &8V_&7{mrf.VersionId}&8[{mrf.Sha1}]",Terminal.MessageType.Debug);
         string cachedFile = Path.Combine(LocalPath,mrf.Sha1);
         if (!(File.Exists(cachedFile) && Tools.GetSha1(cachedFile) == mrf.Sha1)) {
@@ -184,19 +185,20 @@ public class Manager {
             foreach (global::Modrinth.Models.File file in getTask.Result.Files) {
                 if (file.Hashes.Sha1 != mrf.Sha1) continue;
                 ct?.WriteLine($"&7正在下载 &8P_&7{getTask.Result.ProjectId}&8@V_&7{getTask.Result.Id}&8(&7{getTask.Result.Name}&8)");
-                if (!FileDownloader.DownloadFile(file.Url,cachedFile)) {
+                if (!FileDownloader.TryDownloadFile(file.Url,cachedFile)) {
                     ct?.WriteLine($"&c下载失败&8[&7{file.Url}&8]",Terminal.MessageType.Error);
-                    return;
+                    return false;
                 }
                 matched = true;
                 break;
             }
             if (!matched) {
                 ct?.WriteLine($"&c未能从 Modrinth 版本中找到匹配的文件&8[&7{mrf.VersionId}&8]",Terminal.MessageType.Error);
-                return;
+                return false;
             }
         }
         File.Copy(cachedFile,output,overwrite);
+        return true;
     }
     public void Indexer(string basement,string input,string output,IChainedLikeTerminal? ct = null,bool destroySource = false) {
         if (!File.Exists(basement)) {
@@ -212,17 +214,15 @@ public class Manager {
 
         string[] files = Directory.GetFiles(input,"*.mrf",SearchOption.AllDirectories);
         ct?.WriteLine($"&7正在编制mrpack索引&8[&7{input}&8]");
-        Dictionary<string,string> map = [];
-        Dictionary<string,MrHostedFile> mrfMap = [];
+        List<(string DestPath,string SourceFile,MrHostedFile Mrf)> entries = [];
         foreach (string file in files) {
             string destPath = Path.GetRelativePath(input,file)[..^4];
             MrHostedFile mrf = JsonSerializer.Deserialize<MrHostedFile>(File.ReadAllText(file))!;
             ct?.WriteLine($"&7创建表项&8[&7{destPath}&8]&7>>&8[&7{mrf.Sha1}&8]",Terminal.MessageType.Debug);
-            map.Add(destPath,mrf.Sha1);
-            mrfMap[mrf.Sha1] = mrf;
+            entries.Add((destPath,file,mrf));
         }
-        ct?.WriteLine($"&7正在向Modrinth请求版本信息... &o&8[{map.Count}]个文件");
-        Task<IDictionary<string,Version>> verTask = _client.VersionFile.GetMultipleVersionsByHashAsync(map.Values.Distinct().ToArray());
+        ct?.WriteLine($"&7正在向Modrinth请求版本信息... &o&8[{entries.Count}]个文件");
+        Task<IDictionary<string,Version>> verTask = _client.VersionFile.GetMultipleVersionsByHashAsync(entries.Select(e => e.Mrf.Sha1).Distinct().ToArray());
         verTask.Wait();
         IDictionary<string,Version> verResult = verTask.Result;
 
@@ -240,9 +240,10 @@ public class Manager {
         }
 
         MrPack mrpack = MrPack.Load(basement);
-        foreach (KeyValuePair<string,string> t in map) {
-            if (!verResult.TryGetValue(t.Value,out Version? mrVer)) {
-                ct?.WriteLine($"&c未找到哈希对应的版本信息&8[&7{t.Key}&8]",Terminal.MessageType.Error);
+        List<string> exportedSourceFiles = [];
+        foreach ((string destPath,string sourceFile,MrHostedFile mrf) in entries) {
+            if (!verResult.TryGetValue(mrf.Sha1,out Version? mrVer)) {
+                ct?.WriteLine($"&c未找到哈希对应的版本信息&8[&7{destPath}&8]",Terminal.MessageType.Error);
                 continue;
             }
             if (!projResult.TryGetValue(mrVer.ProjectId,out Project? proj)) {
@@ -251,7 +252,7 @@ public class Manager {
             }
             global::Modrinth.Models.File? file = null;
             foreach (global::Modrinth.Models.File f in mrVer.Files) {
-                if (f.Hashes.Sha1 != t.Value) continue;
+                if (f.Hashes.Sha1 != mrf.Sha1) continue;
                 file = f;
             }
             if (file == null) {
@@ -259,17 +260,17 @@ public class Manager {
                 continue;
             }
             MrPack.FileObject.EnvTable env = new MrPack.FileObject.EnvTable {
-                Client = mrfMap[file.Hashes.Sha1].ClientSide switch {
+                Client = mrf.ClientSide switch {
                     null => SidesMerger(proj.ServerSide,proj.ClientSide),
-                    _ => SideToStringConverter(mrfMap[file.Hashes.Sha1].ClientSide!.Value,false)
+                    _ => SideToStringConverter(mrf.ClientSide.Value,false)
                 },
-                Server = mrfMap[file.Hashes.Sha1].ServerSide switch {
+                Server = mrf.ServerSide switch {
                     null => SideToStringConverter(proj.ServerSide),
-                    _ => SideToStringConverter(mrfMap[file.Hashes.Sha1].ServerSide!.Value,false)
+                    _ => SideToStringConverter(mrf.ServerSide.Value,false)
                 }
             };
             mrpack.Files.Add(new MrPack.FileObject {
-                Path = t.Key.Replace('\\','/'),
+                Path = destPath.Replace('\\','/'),
                 Hashes = new MrPack.FileObject.HashesTable {
                     Sha1 = file.Hashes.Sha1,
                     Sha512 = file.Hashes.Sha512
@@ -278,12 +279,13 @@ public class Manager {
                 Downloads = [file.Url],
                 FileSize = file.Size
             });
+            exportedSourceFiles.Add(sourceFile);
         }
 
         ct?.WriteLine($"&8 {mrpack.Files.Count} Objs Parsed",Terminal.MessageType.Debug);
         mrpack.Export(output);
         if (destroySource) {
-            foreach (string file in files) {
+            foreach (string file in exportedSourceFiles) {
                 File.Delete(file);
             }
         }
@@ -413,7 +415,7 @@ public class Manager {
         string cachePath = Path.Combine(LocalPath,file.Hashes.Sha1);
         string displayName = GetModrinthFileName(file);
         ct.WriteLine($"&7正在下载 &8{displayName}");
-        if (!FileDownloader.DownloadFile(file.Url,cachePath)) {
+        if (!FileDownloader.TryDownloadFile(file.Url,cachePath)) {
             ct.WriteLine($"&c文件下载失败，已取消写入 .mrf &8[&7{file.Url}&8]",Terminal.MessageType.Error);
             return;
         }
@@ -497,27 +499,30 @@ public class Manager {
             }
         }
 
-        Dictionary<string,Version[]> projectLatestVersions = [];
-        foreach (string projectId in currentVersions
-                     .Select(kv => kv.Value.ProjectId)
-                     .Distinct()) {
+        string[] projectIds = currentVersions.Values.Select(v => v.ProjectId).Distinct().ToArray();
+        Dictionary<string,Project> projects = [];
+        if (projectIds.Length > 0) {
             try {
-                string[]? loaderArr = loaders.Count > 0 ? loaders.ToArray() : null;
+                Task<Project[]> projTask = _client.Project.GetMultipleAsync(projectIds);
+                projTask.Wait();
+                foreach (Project p in projTask.Result) {
+                    projects[p.Id] = p;
+                }
+            } catch (Exception e) {
+                ct?.WriteLine($"&7无法批量获取项目信息 [{e.Message}]");
+            }
+        }
+
+        Dictionary<string,Version[]> projectLatestVersions = [];
+        foreach (string projectId in projectIds) {
+            try {
+                bool isLoaderScoped = !projects.TryGetValue(projectId, out Project? proj)
+                    || proj.ProjectType is ProjectType.Mod or ProjectType.Modpack or ProjectType.Plugin;
+                string[]? loaderArr = isLoaderScoped && loaders.Count > 0 ? loaders.ToArray() : null;
                 string[]? verArr = gameVersions.Count > 0 ? gameVersions.ToArray() : null;
                 Task<Version[]> listTask = _client.Version.GetProjectVersionListAsync(projectId, loaderArr, verArr);
                 listTask.Wait();
-                Version[] versions = listTask.Result;
-                if (versions.Length == 0 && loaderArr != null) {
-                    Task<Version[]> fallbackTask = _client.Version.GetProjectVersionListAsync(projectId, null, verArr);
-                    fallbackTask.Wait();
-                    versions = fallbackTask.Result;
-                }
-                if (versions.Length == 0 && (loaderArr != null || verArr != null)) {
-                    Task<Version[]> allTask = _client.Version.GetProjectVersionListAsync(projectId);
-                    allTask.Wait();
-                    versions = allTask.Result;
-                }
-                projectLatestVersions[projectId] = versions;
+                projectLatestVersions[projectId] = listTask.Result;
             } catch (Exception e) {
                 ct?.WriteLine($"&7无法获取项目 &8{projectId} &7的版本列表 [{e.Message}]");
             }
@@ -539,7 +544,7 @@ public class Manager {
             global::Modrinth.Models.File newFile = GetPrimaryFile(latest);
             string cachePath = Path.Combine(LocalPath,newFile.Hashes.Sha1);
             ct?.WriteLine($"&7正在更新 &8[&7{currentVer.Name}&8] &c{currentVer.VersionNumber} &7-> &a{latest.VersionNumber}");
-            if (!FileDownloader.DownloadFile(newFile.Url,cachePath)) {
+            if (!FileDownloader.TryDownloadFile(newFile.Url,cachePath)) {
                 ct?.WriteLine($"&c更新包下载失败，已跳过 &8[&7{currentVer.Name}&8]",Terminal.MessageType.Error);
                 continue;
             }

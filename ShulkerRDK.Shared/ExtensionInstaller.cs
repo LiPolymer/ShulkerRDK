@@ -77,7 +77,7 @@ public static class ExtensionInstaller {
         if (File.Exists(zipPath)) {
             File.Delete(zipPath);
         }
-        if (!FileDownloader.DownloadFile(asset.Url,zipPath,progressEnabled) || !File.Exists(zipPath)) {
+        if (!FileDownloader.TryDownloadFile(asset.Url,zipPath,progressEnabled) || !File.Exists(zipPath)) {
             Terminal.WriteLine("&l&bExtension",$"&c下载失败&8[&7{asset.Url}&8]",Terminal.MessageType.Warn);
             return;
         }
