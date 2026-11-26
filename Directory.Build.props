@@ -1,0 +1,11 @@
+<Project>
+    <PropertyGroup Condition="!$(MSBuildProjectDirectory.Contains('submodules'))">
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+    </PropertyGroup>
+
+    <PropertyGroup Condition="'$(MSBuildProjectName)' != 'ShulkerRDK' and '$(MSBuildProjectName)' != 'ShulkerRDK.Shared' and !$(MSBuildProjectDirectory.Contains('submodules'))">
+        <TargetFramework>net10.0</TargetFramework>
+        <EnableDynamicLoading>true</EnableDynamicLoading>
+    </PropertyGroup>
+</Project>

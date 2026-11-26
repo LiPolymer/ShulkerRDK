@@ -10,9 +10,9 @@
 .temp
 .vite_opt_cache
 .vscode
-dist
-cache
-temp
+.idea/
+ShulkerRDK.Docs/.vitepress/dist/
+ShulkerRDK.Docs/.vitepress/cache/
 examples-temp
 node_modules
 pnpm-global

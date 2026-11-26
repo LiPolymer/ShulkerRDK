@@ -8,10 +8,10 @@ on:
   push:
     branches: [main]
     paths:
-      - '**.md'
-      - '**.css'
-      - '**.ts'
-      - '**.mts'
+      - 'ShulkerRDK.Docs/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/deployPages.yml'
 
   # 允许你从 Actions 选项卡手动运行此工作流程
   workflow_dispatch:
@@ -44,8 +44,8 @@ jobs:
           cache: npm
       - name: Setup Pages
         uses: actions/configure-pages@v4
-      - name: Install VitePress # 暴力安装VitePress(雾)
-        run: npm add -D vitepress
+      - name: Install VitePress
+        run: npm ci
       - name: Build with VitePress
         run: npm run docs:build
       - name: Upload artifact #上传构建结果

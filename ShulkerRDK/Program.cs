@@ -257,13 +257,13 @@ static class Program {
         }
 
         #if DEBUG
-        fileList.Add(@"..\..\..\..\TestExtension\bin\Debug\net8.0\TestExtension.dll");
-        fileList.Add(@"..\..\..\..\ShulkerRDK.ResourceMagick\bin\Debug\net8.0\ShulkerRDK.ResourceMagick.dll");
-        fileList.Add(@"..\..\..\..\ShulkerRDK.Modrinth\bin\Debug\net8.0\ShulkerRDK.Modrinth.dll");
-        fileList.Add(@"..\..\..\..\ShulkerRDK.RRT\bin\Debug\net8.0\ShulkerRDK.RRT.dll");
-        fileList.Add(@"..\..\..\..\ShulkerRDK.Aseprite\bin\Debug\net8.0\ShulkerRDK.Aseprite.dll");
-        fileList.Add(@"..\..\..\..\ShulkerRDK.FFmpeg\bin\Debug\net8.0\ShulkerRDK.FFmpeg.dll");
-        fileList.Add(@"..\..\..\..\ShulkerRDK.Prismarine\bin\Debug\net10.0\ShulkerRDK.Prismarine.dll");
+        fileList.Add(Path.Combine("..", "..", "..", "..", "TestExtension", "bin", "Debug", "net10.0", "TestExtension.dll"));
+        fileList.Add(Path.Combine("..", "..", "..", "..", "ShulkerRDK.ResourceMagick", "bin", "Debug", "net10.0", "ShulkerRDK.ResourceMagick.dll"));
+        fileList.Add(Path.Combine("..", "..", "..", "..", "ShulkerRDK.Modrinth", "bin", "Debug", "net10.0", "ShulkerRDK.Modrinth.dll"));
+        fileList.Add(Path.Combine("..", "..", "..", "..", "ShulkerRDK.RRT", "bin", "Debug", "net10.0", "ShulkerRDK.RRT.dll"));
+        fileList.Add(Path.Combine("..", "..", "..", "..", "ShulkerRDK.Aseprite", "bin", "Debug", "net10.0", "ShulkerRDK.Aseprite.dll"));
+        fileList.Add(Path.Combine("..", "..", "..", "..", "ShulkerRDK.FFmpeg", "bin", "Debug", "net10.0", "ShulkerRDK.FFmpeg.dll"));
+        fileList.Add(Path.Combine("..", "..", "..", "..", "ShulkerRDK.Prismarine", "bin", "Debug", "net10.0", "ShulkerRDK.Prismarine.dll"));
         #endif
 
         foreach (string file in fileList) {
