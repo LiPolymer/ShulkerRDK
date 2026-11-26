@@ -26,4 +26,8 @@ public class Extension : ExtensionBase {
     public override void Init(ShulkerContext context) { 
         ProjectWatcher.Context = context;
     }
+
+    public override void Shutdown(ShulkerContext context) {
+        ProjectWatcher.StopWatching();
+    }
 }

@@ -5,58 +5,90 @@ using ShulkerRDK.Shared;
 namespace ShulkerRDK.FFmpeg;
 
 public static partial class Convert {
-    public static string? Method(string[] args,LevitateExecutionContext ec) {
+    public static string? Method(string[] args, LevitateExecutionContext ec) {
         ec.Logger.AddNode("&2FFmpeg");
-        if (!Tools.CheckParamLength(args,1,ec)) return null;
+        if (!Tools.CheckParamLength(args, 1, ec)) return null;
+
         string inputPath = args[1];
-        string outputPath;
-        bool destroySource = true;
+        bool isMono = args.Length > 3 && args[3] == "mono";
+        Action<FFMpegArgumentOptions>? fao = isMono ? static o => o.WithCustomArgument("-ac 1") : null;
+
         if (Directory.Exists(inputPath)) {
-            outputPath = inputPath;
+            string outputPath = inputPath;
+            bool destroySource = true;
             if (args.Length > 2) {
                 outputPath = args[2];
-                destroySource = args[1] == args[2];
+                destroySource = string.Equals(
+                    Path.TrimEndingDirectorySeparator(Path.GetFullPath(args[1])),
+                    Path.TrimEndingDirectorySeparator(Path.GetFullPath(args[2])),
+                    StringComparison.OrdinalIgnoreCase);
             }
+
             ec.Logger.WriteLine($"&7正在转换&8[&7{inputPath}&8]>[&7{outputPath}&8]");
             Regex audioFileRegex = FileTypeRegex();
-            string[] audioFiles = Directory.GetFiles(inputPath,"*.*",SearchOption.AllDirectories)
+            string[] audioFiles = Directory.GetFiles(inputPath, "*.*", SearchOption.AllDirectories)
                 .Where(path => audioFileRegex.IsMatch(path))
                 .ToArray();
-            List<(string From,string To)> tasksStack = [];
+
+            List<(string From, string To)> tasks = [];
             foreach (string file in audioFiles) {
-                string relativePath = Path.GetRelativePath(inputPath,file);
-                string pngRelativePath = Path.ChangeExtension(relativePath,".ogg");
-                string destPath = Path.Combine(outputPath,pngRelativePath);
+                string relativePath = Path.GetRelativePath(inputPath, file);
+                string oggRelativePath = Path.ChangeExtension(relativePath, ".ogg");
+                string destPath = Path.Combine(outputPath, oggRelativePath);
                 string? destDirectory = Path.GetDirectoryName(destPath);
-                if (!Directory.Exists(destDirectory)) {
-                    Directory.CreateDirectory(destDirectory!);
+                if (!string.IsNullOrEmpty(destDirectory) && !Directory.Exists(destDirectory)) {
+                    Directory.CreateDirectory(destDirectory);
                 }
-                tasksStack.Add((file,destPath));
+                tasks.Add((file, destPath));
             }
-            Parallel.ForEach(tasksStack,task => {
-                ec.Logger.WriteLine($"&7正在转换&8[&7{Path.GetFileName(task.From)}&8]",Terminal.MessageType.Debug);
-                Action<FFMpegArgumentOptions>? fao = (args.Length > 3 && args[3] == "mono")
-                    ? o => {
-                        o.WithCustomArgument("-ac 1");
+
+            Parallel.ForEach(tasks, task => {
+                ec.Logger.WriteLine($"&7正在转换&8[&7{Path.GetFileName(task.From)}&8]", Terminal.MessageType.Debug);
+                try {
+                    bool success = FFMpegArguments.FromFileInput(task.From)
+                        .OutputToFile(task.To, true, fao)
+                        .ProcessSynchronously();
+                    if (!success || !File.Exists(task.To)) {
+                        ec.Logger.WriteLine($"&c转换失败&8[&7{task.From}&8]", Terminal.MessageType.Error);
+                        return;
                     }
-                    : null;
-                FFMpegArguments.FromFileInput(task.From).OutputToFile(task.To,true,fao).ProcessSynchronously();
-                if (destroySource) File.Delete(task.From);
-                ec.Logger.WriteLine($"&7转换完成&8[&7{Path.GetFileName(task.To)}&8]",Terminal.MessageType.Debug);
+                    if (destroySource) File.Delete(task.From);
+                    ec.Logger.WriteLine($"&7转换完成&8[&7{Path.GetFileName(task.To)}&8]", Terminal.MessageType.Debug);
+                } catch (Exception ex) {
+                    ec.Logger.WriteLine($"&c转换异常&8[&7{task.From}&8: &c{ex.Message}&8]", Terminal.MessageType.Error);
+                }
             });
         } else if (File.Exists(inputPath)) {
-            outputPath = Path.Combine(Path.GetDirectoryName(inputPath)!,Path.GetFileNameWithoutExtension(inputPath) + ".ogg");
+            string outputPath;
             if (args.Length > 2) {
                 outputPath = args[2];
+            } else {
+                string? dir = Path.GetDirectoryName(inputPath);
+                string fileName = Path.GetFileNameWithoutExtension(inputPath) + ".ogg";
+                outputPath = string.IsNullOrEmpty(dir) ? fileName : Path.Combine(dir, fileName);
             }
+            string? outDir = Path.GetDirectoryName(outputPath);
+            if (!string.IsNullOrEmpty(outDir) && !Directory.Exists(outDir)) {
+                Directory.CreateDirectory(outDir);
+            }
+
             ec.Logger.WriteLine($"&7正在转换&8[&7{inputPath}&8]>[&7{outputPath}&8]");
-            FFMpegArguments.FromFileInput(inputPath).OutputToFile(outputPath).ProcessSynchronously();
+            try {
+                bool success = FFMpegArguments.FromFileInput(inputPath)
+                    .OutputToFile(outputPath, true, fao)
+                    .ProcessSynchronously();
+                if (!success) {
+                    ec.Logger.WriteLine($"&c转换失败&8[&7{inputPath}&8]", Terminal.MessageType.Error);
+                }
+            } catch (Exception ex) {
+                ec.Logger.WriteLine($"&c转换异常&8[&7{inputPath}&8: &c{ex.Message}&8]", Terminal.MessageType.Error);
+            }
         } else {
-            ec.Logger.WriteLine("&c无效的路径",Terminal.MessageType.Error);
+            ec.Logger.WriteLine("&c无效的路径", Terminal.MessageType.Error);
         }
         return null;
     }
 
-    [GeneratedRegex(".*\\.(?:mp3|MP3|wav|WAV|flac|FLAC)$")]
+    [GeneratedRegex(@"\.(?:mp3|wav|flac)$", RegexOptions.IgnoreCase)]
     private static partial Regex FileTypeRegex();
 }
