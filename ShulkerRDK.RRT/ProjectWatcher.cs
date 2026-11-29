@@ -167,8 +167,25 @@ public static class ProjectWatcher {
     static void ScheduleDebounce(string fileKey, string evt, string? removeKey = null) {
         lock (WatcherLock) {
             if (_watcher == null) return;
-            if (removeKey != null) PendingEvents.Remove(removeKey);
-            PendingEvents[fileKey] = evt;
+            if (removeKey != null) {
+                if (PendingEvents.TryGetValue(removeKey, out string? prev)
+                    && prev.StartsWith("renamed|", StringComparison.Ordinal)) {
+                    int lastSep = prev.LastIndexOf('|');
+                    int curLastSep = evt.LastIndexOf('|');
+                    if (lastSep > 0 && curLastSep > 0) {
+                        evt = evt[..(curLastSep + 1)] + prev[(lastSep + 1)..];
+                    }
+                }
+                PendingEvents.Remove(removeKey);
+            }
+
+            bool preserveExistingRename = PendingEvents.TryGetValue(fileKey, out string? existing)
+                && existing.StartsWith("renamed|", StringComparison.Ordinal)
+                && (evt.StartsWith("changed|", StringComparison.Ordinal)
+                    || evt.StartsWith("created|", StringComparison.Ordinal));
+            if (!preserveExistingRename) {
+                PendingEvents[fileKey] = evt;
+            }
             _timerFiredWhileExecuting = false;
             _debounceTimer?.Change(800, Timeout.Infinite);
         }

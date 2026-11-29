@@ -175,6 +175,7 @@ internal static class PackMigrator {
         bool metadataAmbiguous = false;
 
         foreach (InputFile file in files) {
+            if (sourceDirectory && file.Path.Contains('/')) continue;
             if (!GetName(file.Path).Equals("pack.mcmeta", StringComparison.OrdinalIgnoreCase)) continue;
             int depth = Depth(file.Path);
             if (depth < metadataDepth) {
