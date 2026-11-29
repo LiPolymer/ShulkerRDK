@@ -153,7 +153,7 @@ public static class Core {
                 break;
             case "restore":
                 string from = Tools.CheckParamLength(args,2) ? args[2] : sc.ProjectConfig!.RootPath;
-                bool isOutMissing = !Tools.CheckParamLength(args,2);
+                bool isOutMissing = !Tools.CheckParamLength(args,3);
                 string to = !isOutMissing ? args[3] : from;
                 logger.WriteLine("&6警告 此操作将转化链接文件为真实文件,不可撤销");
                 Terminal.Write("&7是否继续? &8[&7y&8/&7n&8] &7");

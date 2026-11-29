@@ -10,6 +10,7 @@ public interface ITerminalProvider {
 
 public static class Terminal {
     static ITerminalProvider? _provider;
+    static readonly object ConsoleLock = new();
     public static void Init(ITerminalProvider? provider) {
         _provider = provider;
     }
@@ -37,10 +38,14 @@ public static class Terminal {
         WriteLine($"&8[&3{DateTime.Now.ToString("T",CultureInfo.InvariantCulture)} {prefix}&8]&7{unit}&r&8>&r{content}");
     }
     public static void Write(string content) {
-        _provider?.Write(content);
+        lock (ConsoleLock) {
+            _provider?.Write(content);
+        }
     }
     public static void WriteLine(string content) {
-        _provider?.WriteLine(content);
+        lock (ConsoleLock) {
+            _provider?.WriteLine(content);
+        }
     }
     public enum MessageType {
         None,
@@ -164,11 +169,11 @@ public class LegacyTerminal : ITerminalProvider {
 
             int nextAmpIndex = nextPart.IndexOf('&');
             if (nextAmpIndex == -1) {
-                result.Add(Tuple.Create(key.ToString(),nextPart));
+                result.Add(key == '&' ? Tuple.Create("", "&" + nextPart) : Tuple.Create(key.ToString(), nextPart));
                 break;
             }
             string value = nextPart[..nextAmpIndex];
-            result.Add(Tuple.Create(key.ToString(),value));
+            result.Add(key == '&' ? Tuple.Create("", "&" + value) : Tuple.Create(key.ToString(), value));
             remaining = nextPart[nextAmpIndex..];
         }
         return result;
@@ -220,9 +225,9 @@ public partial class MonoTerminal : ITerminalProvider {
     private static partial Regex FormatterRegex();
     
     public void Write(string content) {
-        Console.Write(FormatterRegex().Replace(content,match => ""));
+        Console.Write(FormatterRegex().Replace(content,match => match.Groups[1].Value == "&" ? "&" : ""));
     }
     public void WriteLine(string content) {
-        Console.WriteLine(FormatterRegex().Replace(content,match => ""));
+        Console.WriteLine(FormatterRegex().Replace(content,match => match.Groups[1].Value == "&" ? "&" : ""));
     }
 }

@@ -4,7 +4,7 @@ using ShulkerRDK.Shared;
 namespace ShulkerRDK.CoreExtension.Command;
 
 public static class ExtensionManager {
-    static Dictionary<string,Action<string[]>>? _subCommands;
+    static Dictionary<string,Action<string[], ShulkerContext>>? _subCommands;
     static ChainedTerminal? _myTerminal;
     [Description("扩展管理器")]
     public static void Command(string[] args,ShulkerContext shulkerContext) {
@@ -15,26 +15,25 @@ public static class ExtensionManager {
             _subCommands.Add("lookup",LookupExtension);
         }
         if (args.Length < 2) {
-            List<string> argsList = args.ToList();
-            argsList.Add("help");
-            args = argsList.ToArray();
+            args = [..args, "help"];
         }
-        Tools.TryRunSub(_subCommands, args, 1, _myTerminal);
+        if (!Tools.TryGetSub(_subCommands.Keys.ToList(), args, 1, _myTerminal)) return;
+        _subCommands[args[1]](args, shulkerContext);
     }
 
-    static void ListExtensions(string[] args) {
-        _myTerminal!.WriteLine($"&6已安装的扩展&8[&2{Program.Context.Extensions.Count}&8]");
-        foreach (KeyValuePair<string,IShulkerExtension> ext in Program.Context.Extensions) {
+    static void ListExtensions(string[] args, ShulkerContext sc) {
+        _myTerminal!.WriteLine($"&6已安装的扩展&8[&2{sc.Extensions.Count}&8]");
+        foreach (KeyValuePair<string,IShulkerExtension> ext in sc.Extensions) {
             Terminal.WriteLine("",$"&8 - &6{ext.Value.Name}&8@{ext.Value.Version}&7#{ext.Key}");
         }
     }
 
-    static void LookupExtension(string[] args) {
+    static void LookupExtension(string[] args, ShulkerContext sc) {
         if (args.Length < 3) {
             _myTerminal!.WriteLine($"&7请提供扩展ID&8[&7{args[0]} {args[1]} &c<ID>&8]", Terminal.MessageType.Warn);
             return;
         }
-        if (Program.Context.Extensions.TryGetValue(args[2],out IShulkerExtension? extension)) {
+        if (sc.Extensions.TryGetValue(args[2],out IShulkerExtension? extension)) {
             _myTerminal!.WriteLine($"&6{extension.Name}&8@{extension.Version}");
             if (extension.AsciiArt != null) {
                 string[] lines = extension.AsciiArt.Split('\n');

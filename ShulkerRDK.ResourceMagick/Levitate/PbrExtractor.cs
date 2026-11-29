@@ -4,55 +4,54 @@ using ShulkerRDK.Shared;
 namespace ShulkerRDK.ResourceMagick.Levitate;
 
 public static class PbrExtractor {
-    public static string? Method(string[] args,LevitateExecutionContext ec) {
+    public static string? Method(string[] args, LevitateExecutionContext ec) {
         ec.Logger.AddNode("&dMagick");
         ec.Logger.AddNode("&dpE");
-        if (!Tools.CheckParamLength(args,1,ec)) return null;
+        if (!Tools.CheckParamLength(args, 1, ec)) return null;
+
         bool includeBasicTexture = false;
-        string psdPath = args[1];
-        string imagePath;
-        if (args.Length > 3) {
-            includeBasicTexture = args[3] switch {
-                "true" => true,
-                "false" => false,
-                _ => includeBasicTexture
-            };
+        if (args.Length > 3 && !bool.TryParse(args[3], out includeBasicTexture)) {
+            ec.Logger.WriteLine($"&e未知的布尔参数&8[&7{args[3]}&8]&e, 将忽略基础贴图导出", Terminal.MessageType.Warn);
+            includeBasicTexture = false;
         }
+
+        string psdPath = args[1];
         if (Directory.Exists(psdPath)) {
-            imagePath = psdPath;
-            if (args.Length > 2) {
-                imagePath = args[2];
-            }
+            string imagePath = args.Length > 2 ? args[2] : psdPath;
             ec.Logger.WriteLine($"&7正在分离&8[&7{psdPath}&8]>[&7{imagePath}&8]");
-            string[] psdFiles = Directory.GetFiles(psdPath,"*.psd",SearchOption.AllDirectories);
+            string[] psdFiles = Directory.GetFiles(psdPath, "*.psd", SearchOption.AllDirectories);
             foreach (string file in psdFiles) {
-                ec.Logger.WriteLine($"&7正在分离&8[&7{Path.GetFileName(file)}&8]",Terminal.MessageType.Debug);
-                string relativePath = Path.GetRelativePath(psdPath,file);
-                string pngRelativePath = Path.Combine(Path.GetDirectoryName(relativePath)!,Path.GetFileNameWithoutExtension(relativePath));
-                string destPath = Path.Combine(imagePath,pngRelativePath);
-                string? destDirectory = Path.GetDirectoryName(destPath);
-                if (!Directory.Exists(destDirectory)) {
-                    Directory.CreateDirectory(destDirectory!);
+                ec.Logger.WriteLine($"&7正在分离&8[&7{Path.GetFileName(file)}&8]", Terminal.MessageType.Debug);
+                string relativePath = Path.GetRelativePath(psdPath, file);
+                string? relDir = Path.GetDirectoryName(relativePath);
+                string stem = Path.GetFileNameWithoutExtension(relativePath);
+                string pngRelativePath = string.IsNullOrEmpty(relDir) ? stem : Path.Combine(relDir, stem);
+                string destPrefix = Path.Combine(imagePath, pngRelativePath);
+                try {
+                    Shared.ExtractPbrChannels(file, destPrefix, includeBasicTexture);
+                } catch (MagickException ex) {
+                    ec.Logger.WriteLine($"&c提取失败&8[&7{file}&8: &c{ex.Message}&8]", Terminal.MessageType.Error);
                 }
-                if (includeBasicTexture) Shared.GetMergedLayers(file,"^(?!n_|s_)")?.Write(destPath + ".png",MagickFormat.Png);
-                Shared.GetMergedLayers(file,"^n_")?.Write(destPath + "_n.png",MagickFormat.Png);
-                Shared.GetMergedLayers(file,"^s_")?.Write(destPath + "_s.png",MagickFormat.Png);
             }
         } else if (File.Exists(psdPath)) {
-            imagePath = Path.Combine(Path.GetDirectoryName(psdPath)!,Path.GetFileNameWithoutExtension(psdPath));
+            string imagePath;
+            string stem = Path.GetFileNameWithoutExtension(psdPath);
             if (args.Length > 2) {
-                imagePath = args[2];
-            }
-            string? path = Path.GetDirectoryName(imagePath);
-            if (path != null && !Directory.Exists(path)) {
-                Directory.CreateDirectory(path);
+                imagePath = Directory.Exists(args[2]) || args[2].EndsWith('/') || args[2].EndsWith('\\')
+                    ? Path.Combine(args[2], stem)
+                    : args[2];
+            } else {
+                string? dir = Path.GetDirectoryName(psdPath);
+                imagePath = string.IsNullOrEmpty(dir) ? stem : Path.Combine(dir, stem);
             }
             ec.Logger.WriteLine($"&7正在分离&8[&7{psdPath}&8]>[&7{imagePath}&8_*.png]");
-            if (includeBasicTexture) Shared.GetMergedLayers(psdPath,"^(?!n_|s_)")?.Write(imagePath + ".png",MagickFormat.Png);
-            Shared.GetMergedLayers(psdPath,"^n_")?.Write(imagePath + "_n.png",MagickFormat.Png);
-            Shared.GetMergedLayers(psdPath,"^s_")?.Write(imagePath + "_s.png",MagickFormat.Png);
+            try {
+                Shared.ExtractPbrChannels(psdPath, imagePath, includeBasicTexture);
+            } catch (MagickException ex) {
+                ec.Logger.WriteLine($"&c提取失败&8[&7{psdPath}&8: &c{ex.Message}&8]", Terminal.MessageType.Error);
+            }
         } else {
-            ec.Logger.WriteLine("&c无效的路径",Terminal.MessageType.Error);
+            ec.Logger.WriteLine("&c无效的路径", Terminal.MessageType.Error);
         }
         return null;
     }

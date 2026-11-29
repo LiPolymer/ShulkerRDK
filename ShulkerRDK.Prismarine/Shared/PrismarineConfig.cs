@@ -68,7 +68,8 @@ public class PrismarineConfig {
 
             return loaded;
         }
-        catch {
+        catch (Exception ex) {
+            Terminal.WriteLine("&bPrismarine", $"&e本地配置文件解析失败，已使用默认配置&8[&c{ex.Message}&8]", Terminal.MessageType.Warn);
             return new PrismarineConfig();
         }
     }

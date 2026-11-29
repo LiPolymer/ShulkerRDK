@@ -96,6 +96,7 @@ public static class Core {
                 ec.Logger.WriteLine($"未定义的环境变量&8[&c{args[2]}&8]",Terminal.MessageType.Warn);
                 break;
             case "set":
+                if (!Tools.CheckParamLength(args,3,ec)) return null;
                 if (ec.EnvVars.TryGetValue(args[2],out string? _)) {
                     ec.Logger.WriteLine($"已将环境变量&8[&7{args[2]}&8]修改为&8[&7{args[3]}&8]");
                     ec.EnvVars[args[2]] = args[3];
@@ -125,57 +126,67 @@ public static class Core {
                 ignoreRegex = args[4];
             }
         }
+        Regex? filter = null;
+        if (ignoreRegex != null) {
+            try {
+                filter = new Regex(ignoreRegex);
+            } catch (Exception e) {
+                ec.Logger.WriteLine($"&c解析表达式时遇到问题&8[&7{e.Message}&8]", Terminal.MessageType.Error);
+                return null;
+            }
+        }
         string dest;
         if (Directory.Exists(src)) {
-            dest = Path.GetDirectoryName(src)!;
             if (args.Length > 2) {
                 dest = args[2];
+            } else {
+                string? parentDir = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(src)));
+                if (string.IsNullOrEmpty(parentDir)) {
+                    ec.Logger.WriteLine($"&c无法推导目标目录&8[&7{src}&8]",Terminal.MessageType.Error);
+                    return null;
+                }
+                dest = parentDir;
             }
             ec.Logger.WriteLine($"&7正在复制&8[&7{src}&8]>[&7{dest}&8]");
             string[] files = Directory.GetFiles(src,"*",SearchOption.AllDirectories);
             foreach (string file in files) {
-                if (ignoreRegex != null) {
-                    try {
-                        if (new Regex(ignoreRegex).IsMatch(file)) {
-                            ec.Logger.WriteLine($"&7忽略&8[&7{file}&8]",Terminal.MessageType.Debug);
-                            continue;
-                        }
-                    }
-                    catch (Exception e) {
-                        ec.Logger.WriteLine($"&c解析表达式时遇到问题&8[&7{e.Message}&8]");
-                        return null;
-                    }
+                if (filter != null && filter.IsMatch(file)) {
+                    ec.Logger.WriteLine($"&7忽略&8[&7{file}&8]",Terminal.MessageType.Debug);
+                    continue;
                 }
                 ec.Logger.WriteLine($"&7正在复制&8[&7{Path.GetFileName(file)}&8]",Terminal.MessageType.Debug);
                 string relativePath = Path.GetRelativePath(src,file);
                 string destPath = Path.Combine(dest,relativePath);
                 string? destDirectory = Path.GetDirectoryName(destPath);
-                if (!Directory.Exists(destDirectory)) {
-                    Directory.CreateDirectory(destDirectory!);
+                if (!string.IsNullOrEmpty(destDirectory) && !Directory.Exists(destDirectory)) {
+                    Directory.CreateDirectory(destDirectory);
+                }
+                if (!isOverwrite && File.Exists(destPath)) {
+                    ec.Logger.WriteLine($"&7跳过存在的&8[&7{destPath}&8]",Terminal.MessageType.Debug);
+                    continue;
                 }
                 File.Copy(file,destPath,isOverwrite);
             }
         } else if (File.Exists(src)) {
-            if (ignoreRegex != null) {
-                if (new Regex(ignoreRegex).IsMatch(src)) {
-                    ec.Logger.WriteLine($"&7忽略&8[&7{src}&8]",Terminal.MessageType.Debug);
-                    return null;
-                }
+            if (!Tools.CheckParamLength(args,2,ec)) return null;
+            if (filter != null && filter.IsMatch(src)) {
+                ec.Logger.WriteLine($"&7忽略&8[&7{src}&8]",Terminal.MessageType.Debug);
+                return null;
+            }
+            dest = args[2];
+            if (Directory.Exists(dest) || dest.EndsWith('/') || dest.EndsWith('\\')) {
+                dest = Path.Combine(dest,Path.GetFileName(src));
             }
             ec.Logger.WriteLine($"&7正在复制&8[&7{Path.GetFileName(src)}&8]");
-            dest = Path.Combine(Path.GetDirectoryName(src)!,Path.GetFileNameWithoutExtension(src) + ".png");
-            if (args.Length > 2) {
-                dest = args[2];
+            string? destDir = Path.GetDirectoryName(dest);
+            if (!string.IsNullOrEmpty(destDir) && !Directory.Exists(destDir)) {
+                Directory.CreateDirectory(destDir);
             }
-            try {
-                File.Copy(src,dest,true);
-            } catch(Exception e) {
-                if (e.HResult == -2147024816) {
-                    ec.Logger.WriteLine($"&7跳过存在的&8[&7{src}&8]",Terminal.MessageType.Debug);
-                } else {
-                    ec.Logger.WriteLine(e.Message,Terminal.MessageType.Error);
-                }
+            if (!isOverwrite && File.Exists(dest)) {
+                ec.Logger.WriteLine($"&7跳过存在的&8[&7{dest}&8]",Terminal.MessageType.Debug);
+                return null;
             }
+            File.Copy(src,dest,isOverwrite);
         } else {
             ec.Logger.WriteLine("&c无效的路径",Terminal.MessageType.Error);
         }
@@ -190,20 +201,23 @@ public static class Core {
         if (args.Length > 2) {
             targetRegex = args[2];
         }
+        Regex? filter = null;
+        if (targetRegex != null) {
+            try {
+                filter = new Regex(targetRegex);
+            } catch (Exception e) {
+                ec.Logger.WriteLine($"&c解析表达式时遇到问题&8[&7{e.Message}&8]", Terminal.MessageType.Error);
+                return null;
+            }
+        }
         if (Directory.Exists(target)) {
             ec.Logger.WriteLine($"&7正在删除&8[&7{target}&8]");
-            if (targetRegex != null) {
+            if (filter != null) {
                 string[] files = Directory.GetFiles(target,"*",SearchOption.AllDirectories);
                 foreach (string file in files) {
-                    try {
-                        if (new Regex(targetRegex).IsMatch(file)) {
-                            ec.Logger.WriteLine($"&7忽略&8[&7{file}&8]",Terminal.MessageType.Debug);
-                            continue;
-                        }
-                    }
-                    catch (Exception e) {
-                        ec.Logger.WriteLine($"&c解析表达式时遇到问题&8[&7{e.Message}&8]");
-                        return null;
+                    if (filter.IsMatch(file)) {
+                        ec.Logger.WriteLine($"&7忽略&8[&7{file}&8]",Terminal.MessageType.Debug);
+                        continue;
                     }
                     ec.Logger.WriteLine($"&7正在删除&8[&7{Path.GetFileName(file)}&8]",Terminal.MessageType.Debug);
                     File.Delete(file);
@@ -221,22 +235,35 @@ public static class Core {
     }
 
     public static string? Shell(string[] args,LevitateExecutionContext ec) {
+        if (!Tools.CheckParamLength(args,1,ec)) return null;
         ec.Logger.WriteLine("&cShell&8>>&r正在启动&8[&7" + args[1] + " " + string.Join(" ",Tools.GetSubGroup(args,2)) + "&8]");
-        ProcessStartInfo i = new ProcessStartInfo(args[1], string.Join(" ",Tools.GetSubGroup(args,2))) {
-            RedirectStandardOutput = true
+        ProcessStartInfo i = new(args[1]) {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
         };
-        Process? p = Process.Start(i);
+        foreach (string arg in Tools.GetSubGroup(args,2)) {
+            i.ArgumentList.Add(arg);
+        }
+        using Process? p = Process.Start(i);
         if (p == null) {
             ec.Logger.WriteLine("&cShell&8>>&c启动失败!",Terminal.MessageType.Error);
-        }
-        else {
-            StreamReader sr = p.StandardOutput;
-            while (!p.HasExited) {
-                while (!sr.EndOfStream) {
-                    ec.Logger.WriteLine(sr.ReadLine() ?? string.Empty);
-                }
+        } else {
+            p.OutputDataReceived += (_, e) => {
+                if (e.Data != null) ec.Logger.WriteLine(e.Data.Replace("&", "&&"));
+            };
+            p.ErrorDataReceived += (_, e) => {
+                if (e.Data != null) ec.Logger.WriteLine(e.Data.Replace("&", "&&"), Terminal.MessageType.Warn);
+            };
+            p.BeginOutputReadLine();
+            p.BeginErrorReadLine();
+            p.WaitForExit();
+            double elapsedMs = (p.ExitTime - p.StartTime).TotalMilliseconds;
+            if (p.ExitCode == 0) {
+                ec.Logger.WriteLine($"&cShell&8>>&r执行完成! 耗时&8[&7{elapsedMs}&8]&7ms");
+            } else {
+                ec.Logger.WriteLine($"&cShell&8>>&e进程以非零退出码结束&8[&c{p.ExitCode}&8] &7耗时&8[&7{elapsedMs}&8]&7ms", Terminal.MessageType.Warn);
             }
-            ec.Logger.WriteLine($"&cShell&8>>&r执行完成! 耗时&8[&7{(p.ExitTime - p.StartTime).TotalMilliseconds}&8]&7ms");
         }
         return null;
     }
@@ -260,36 +287,33 @@ public static class Core {
                 ignoreRegex = args[4];
             }
         }
+        Regex? filter = null;
+        if (ignoreRegex != null) {
+            try {
+                filter = new Regex(ignoreRegex);
+            } catch (Exception e) {
+                ec.Logger.WriteLine($"&c解析表达式时遇到问题&8[&7{e.Message}&8]", Terminal.MessageType.Error);
+                return null;
+            }
+        }
         if (Directory.Exists(src)) {
             ec.Logger.WriteLine($"&7正在平整&8[&7{src}&8]>[&7{dest}&8]");
             string[] files = Directory.GetFiles(src,"*",SearchOption.AllDirectories);
             foreach (string file in files) {
-                if (ignoreRegex != null) {
-                    try {
-                        if (new Regex(ignoreRegex).IsMatch(file)) {
-                            ec.Logger.WriteLine($"&7忽略&8[&7{file}&8]",Terminal.MessageType.Debug);
-                            continue;
-                        }
-                    }
-                    catch (Exception e) {
-                        ec.Logger.WriteLine($"&c解析表达式时遇到问题&8[&7{e.Message}&8]");
-                        return null;
-                    }
+                if (filter != null && filter.IsMatch(file)) {
+                    ec.Logger.WriteLine($"&7忽略&8[&7{file}&8]",Terminal.MessageType.Debug);
+                    continue;
                 }
                 ec.Logger.WriteLine($"&7正在复制&8[&7{Path.GetFileName(file)}&8]",Terminal.MessageType.Debug);
                 if (!Directory.Exists(dest)) {
                     Directory.CreateDirectory(dest);
                 }
-                try {
-                    File.Copy(file,Path.Combine(dest,Path.GetFileName(file)),isOverwrite);
+                string destFile = Path.Combine(dest,Path.GetFileName(file));
+                if (!isOverwrite && File.Exists(destFile)) {
+                    ec.Logger.WriteLine($"&7跳过存在的&8[&7{file}&8]",Terminal.MessageType.Debug);
+                    continue;
                 }
-                catch(Exception e) {
-                    if (e.HResult == -2147024816) {
-                        ec.Logger.WriteLine($"&7跳过存在的&8[&7{src}&8]",Terminal.MessageType.Debug);
-                    } else {
-                        ec.Logger.WriteLine(e.Message,Terminal.MessageType.Error);
-                    }
-                }
+                File.Copy(file,destFile,isOverwrite);
             }
         } else {
             ec.Logger.WriteLine("&c无效的目录",Terminal.MessageType.Error);
@@ -340,7 +364,7 @@ public static class Core {
         switch (args[1]) {
             case "restore" or "r":
                 string from = Tools.CheckParamLength(args,2) ? args[2] : ec.ShulkerContext.ProjectConfig!.RootPath;
-                bool isOutMissing = !Tools.CheckParamLength(args,2);
+                bool isOutMissing = !Tools.CheckParamLength(args,3);
                 string to = !isOutMissing ? args[3] : from;
                 NetworkFile.Restore(from,to,logger,isOutMissing);
                 break;
@@ -386,22 +410,39 @@ public static class Core {
     public static string? ListResolver(string[] args,LevitateExecutionContext ec) {
         ec.Logger.AddNode("&aList");
         LevitateLogger logger = ec.Logger;
-        if (!Tools.TryGetSub(["get","set"],args,1,logger)) return null;
+        if (!Tools.TryGetSub(["get","set","add"],args,1,logger)) return null;
         if (!Tools.CheckParamLength(args,2,ec.Logger)) return null;
         if (!Tools.CheckParamLength(args,3,ec.Logger)) return null;
         switch (args[1]) {
-            case "get":
+            case "get": {
                 string[] cache = args[2].Split('|');
-                return cache[Convert.ToInt32(args[3])];
-            case "set":
+                if (!int.TryParse(args[3], out int idx)) {
+                    logger.WriteLine($"&c无效的索引&8[&7{args[3]}&8]", Terminal.MessageType.Error);
+                    return null;
+                }
+                if ((uint)idx >= (uint)cache.Length) {
+                    logger.WriteLine($"&c索引越界&8[&7{idx}&8]", Terminal.MessageType.Error);
+                    return null;
+                }
+                return cache[idx];
+            }
+            case "set": {
                 if (!Tools.CheckParamLength(args,4,ec.Logger)) return null;
                 string[] cache2 = args[2].Split('|');
-                cache2[Convert.ToInt32(args[3])] = args[4];
+                if (!int.TryParse(args[3], out int idx)) {
+                    logger.WriteLine($"&c无效的索引&8[&7{args[3]}&8]", Terminal.MessageType.Error);
+                    return null;
+                }
+                if ((uint)idx >= (uint)cache2.Length) {
+                    logger.WriteLine($"&c索引越界&8[&7{idx}&8]", Terminal.MessageType.Error);
+                    return null;
+                }
+                cache2[idx] = args[4];
                 return string.Join('|',cache2);
-            case "add":
-                List<string> cache3 = args[2].Split('|').ToList();
-                cache3.Add(args[3]);
-                return string.Join('|',cache3);
+            }
+            case "add": {
+                return string.IsNullOrEmpty(args[2]) ? args[3] : $"{args[2]}|{args[3]}";
+            }
         }
         return null;
     }

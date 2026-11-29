@@ -32,7 +32,7 @@ public static class LoaderResolver {
             string version = trimmed[(colonIndex + 1)..].Trim();
 
             if (!IdentityAliases.TryGetValue(rawId, out string? normalizedId))
-                throw new ArgumentException($"Unknown loader '{rawId}'. Supported loaders: fabric, neoforge, forge, quilt, vanilla.", nameof(loaderInput));
+                throw new ArgumentException($"Unknown loader '{rawId}'. Supported loaders: fabric, neoforge, forge, quilt, flint, vanilla.", nameof(loaderInput));
 
             if (string.IsNullOrEmpty(version))
                 throw new ArgumentException($"Loader '{loaderInput}' is missing a version after ':'.", nameof(loaderInput));
@@ -45,7 +45,7 @@ public static class LoaderResolver {
         }
 
         if (!IdentityAliases.TryGetValue(trimmed, out string? identity))
-            throw new ArgumentException($"Unknown loader '{trimmed}'. Supported loaders: fabric, neoforge, forge, quilt, vanilla.", nameof(loaderInput));
+            throw new ArgumentException($"Unknown loader '{trimmed}'. Supported loaders: fabric, neoforge, forge, quilt, flint, vanilla.", nameof(loaderInput));
 
         if (!PrismLauncherService.UidMappings.TryGetValue(identity, out string? uid))
             throw new InvalidOperationException($"Automatic version resolution is not supported for loader '{identity}'. Specify an explicit version like '{identity}:<version>'.");

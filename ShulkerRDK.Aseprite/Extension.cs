@@ -4,8 +4,8 @@ namespace ShulkerRDK.Aseprite;
 
 public class Extension : ExtensionBase {
     public Extension() {
-        Commands.Add("ase", Convertion.Command);
-        LevitateMethods.Add("ase",Convertion.Method);
+        Commands.Add("ase", AsepriteConverter.Command);
+        LevitateMethods.Add("ase", AsepriteConverter.Method);
     }
     public override string Id { get => "shulker.ase"; }
     public override string Name { get => "AsepriteExtractor"; }

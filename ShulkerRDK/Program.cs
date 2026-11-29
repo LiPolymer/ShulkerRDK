@@ -11,7 +11,6 @@ static class Program {
         Terminal.Init(new LegacyTerminal());
         if (!File.Exists(StaticContext.Paths.ProjectConfig)) {
             InitProject();
-            return;
         }
         if (!File.Exists(StaticContext.Paths.LocalConfig)) {
             if (args.Length > 0) {
@@ -21,7 +20,7 @@ static class Program {
                 NugetHelper.IsProgressBarEnabled = false;
             } else {
                 InitLocalConfig();
-                return;
+                Context.LocalConfig = JsonSerializer.Deserialize<LocalConfig>(File.ReadAllText(StaticContext.Paths.LocalConfig));
             }
         } else {
             Context.LocalConfig = JsonSerializer.Deserialize<LocalConfig>(File.ReadAllText(StaticContext.Paths.LocalConfig));
@@ -62,10 +61,7 @@ static class Program {
         
         if (args.Length > 0 && args[0] != "-epp") {
             Terminal.WriteLine("&l&3Core","&eShulkerRDK载入完成!");
-            if (DonateRecommendation()) {
-                Terminal.WriteLine("&8&o三秒后执行您的指令");
-                Thread.Sleep(TimeSpan.FromSeconds(3));
-            }
+            DonateRecommendation();
             args = Tools.AliasResolver(args,Context.StartActionAliases);
             if (Context.StartActions.TryGetValue(args[0],out Action<string[],ShulkerContext>? action)) {
                 action(args,Context);
@@ -74,15 +70,19 @@ static class Program {
             }
         } else {
             Terminal.WriteLine("&l&3Core","&eShulkerRDK载入完成! &8使用&o help c &r&8查看所有可用命令");
-            DonateRecommendation();
+            if (DonateRecommendation() && !Console.IsInputRedirected) {
+                Terminal.WriteLine("&8&o三秒后继续...");
+                Thread.Sleep(TimeSpan.FromSeconds(3));
+            }
             InteractLoop();
         }
+        UnLoadExtensions();
     }
 
     static bool DonateRecommendation() {
         try {
             // 保持此处代码脆弱,便于用户自己邪修禁用该功能
-            string path = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData) + @"\ShulkerRDK\executionCount.dat";
+            string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ShulkerRDK", "executionCount.dat");
             if (!File.Exists(path)) return false;
             string[] lines = File.ReadAllLines(path);
             int count = Convert.ToInt32(lines[0]);
@@ -91,7 +91,7 @@ static class Program {
             int[] special = [1145,11451,114514];
             bool triggered = false;
             foreach (int point in checkpoints) {
-                if (count >= point & last < point) {
+                if (count >= point && last < point) {
                     string suffix = special.Contains(point) ? "力&8(悲" : "啦! &e\\^o^/";
                     Terminal.WriteLine($"&aHey!&7您已经运行过&2{point}&7次&9&oLevitate&r&7脚本{suffix}");
                     Terminal.WriteLine("&7如果您愿意的话,可以前往&6爱发电&7支持我们 &b(～￣▽￣)～");
@@ -128,8 +128,10 @@ static class Program {
             //ignored
         }
         #endif
-        ct.WriteLine("&7按任意键退出...", Terminal.MessageType.Critical);
-        Console.ReadKey();
+        if (!Console.IsInputRedirected) {
+            ct.WriteLine("&7按任意键退出...", Terminal.MessageType.Critical);
+            Console.ReadKey();
+        }
         Environment.Exit(1);
     }
 
@@ -145,24 +147,28 @@ static class Program {
     static void InteractLoop() {
         while (true) {
             Terminal.Write("&6>&e");
-            string cmd = Console.ReadLine()!;
+            string? cmd = Console.ReadLine();
+            if (cmd == null) {
+                Terminal.Write("&r");
+                break;
+            }
             Terminal.Write("&r");
             string[] cmdArg = Tools.ResolveArgs(cmd);
             if (cmdArg.Length == 0) continue;
-            if (!cmd.StartsWith("env")) {
+            if (!cmdArg[0].Equals("env", StringComparison.Ordinal)) {
                 cmd = Tools.AliasResolver(cmd,Context.CommandAliases);
             }
             RunCommand(cmd,Context);
         }
-        // ReSharper disable once FunctionNeverReturns
     }
 
     static void RunCommand(string cmd,ShulkerContext context) {
         RunCommand(Tools.ResolveArgs(cmd),context);
     }
     public static void RunCommand(string[] args, ShulkerContext context) {
-        if (Context.Commands.TryGetValue(args[0],out Action<string[],ShulkerContext>? act)) {
-            act.Invoke(args,Context);
+        if (args.Length == 0) return;
+        if (context.Commands.TryGetValue(args[0],out Action<string[],ShulkerContext>? act)) {
+            act.Invoke(args,context);
         } else {
             Terminal.WriteLine("",$"&7未知的指令&8[&c{args[0]}&8]", Terminal.MessageType.Warn);
         }
@@ -177,11 +183,11 @@ static class Program {
         Terminal.WriteLine("请输入您的项目名");
         Terminal.Write("&8>&r");
         string? projName = Console.ReadLine();
-        if (projName == null | projName == "") projName = "New Project";
+        if (string.IsNullOrWhiteSpace(projName)) projName = "New Project";
         Terminal.WriteLine("请输入您项目的内容根目录 &8(默认为[&7./src&8])");
         Terminal.Write("&8>&r");
         string? rootPath = Console.ReadLine();
-        if (rootPath == null | rootPath == "") rootPath = "./src/";
+        if (string.IsNullOrWhiteSpace(rootPath)) rootPath = "./src/";
         Terminal.WriteLine("正在为您创建项目配置...");
         ProjectConfig projConfig = new ProjectConfig {
             ProjectName = projName!,
@@ -191,7 +197,6 @@ static class Program {
         
         string projConfigContent = JsonSerializer.Serialize(projConfig,Tools.JsonSerializerOptions);
         Tools.WriteAllText(StaticContext.Paths.ProjectConfig, projConfigContent);
-        Main([]);
     }
     static void InitLocalConfig() {
         Terminal.WriteLine("","&e您还没有配置本地设置,将引导您进行配置");
@@ -216,7 +221,6 @@ static class Program {
             }
         };
         Tools.WriteAllText(StaticContext.Paths.LocalConfig, JsonSerializer.Serialize(localConfig,Tools.JsonSerializerOptions));
-        Main([]);
     }
     
     static Assembly LoadAssembly(string relativePath) {
@@ -257,13 +261,13 @@ static class Program {
         }
 
         #if DEBUG
-        fileList.Add(@"..\..\..\..\TestExtension\bin\Debug\net8.0\TestExtension.dll");
-        fileList.Add(@"..\..\..\..\ShulkerRDK.ResourceMagick\bin\Debug\net8.0\ShulkerRDK.ResourceMagick.dll");
-        fileList.Add(@"..\..\..\..\ShulkerRDK.Modrinth\bin\Debug\net8.0\ShulkerRDK.Modrinth.dll");
-        fileList.Add(@"..\..\..\..\ShulkerRDK.RRT\bin\Debug\net8.0\ShulkerRDK.RRT.dll");
-        fileList.Add(@"..\..\..\..\ShulkerRDK.Aseprite\bin\Debug\net8.0\ShulkerRDK.Aseprite.dll");
-        fileList.Add(@"..\..\..\..\ShulkerRDK.FFmpeg\bin\Debug\net8.0\ShulkerRDK.FFmpeg.dll");
-        fileList.Add(@"..\..\..\..\ShulkerRDK.Prismarine\bin\Debug\net10.0\ShulkerRDK.Prismarine.dll");
+        fileList.Add(Path.Combine("..", "..", "..", "..", "TestExtension", "bin", "Debug", "net10.0", "TestExtension.dll"));
+        fileList.Add(Path.Combine("..", "..", "..", "..", "ShulkerRDK.ResourceMagick", "bin", "Debug", "net10.0", "ShulkerRDK.ResourceMagick.dll"));
+        fileList.Add(Path.Combine("..", "..", "..", "..", "ShulkerRDK.Modrinth", "bin", "Debug", "net10.0", "ShulkerRDK.Modrinth.dll"));
+        fileList.Add(Path.Combine("..", "..", "..", "..", "ShulkerRDK.RRT", "bin", "Debug", "net10.0", "ShulkerRDK.RRT.dll"));
+        fileList.Add(Path.Combine("..", "..", "..", "..", "ShulkerRDK.Aseprite", "bin", "Debug", "net10.0", "ShulkerRDK.Aseprite.dll"));
+        fileList.Add(Path.Combine("..", "..", "..", "..", "ShulkerRDK.FFmpeg", "bin", "Debug", "net10.0", "ShulkerRDK.FFmpeg.dll"));
+        fileList.Add(Path.Combine("..", "..", "..", "..", "ShulkerRDK.Prismarine", "bin", "Debug", "net10.0", "ShulkerRDK.Prismarine.dll"));
         #endif
 
         foreach (string file in fileList) {

@@ -1,5 +1,8 @@
 # ModrinthPSK - Modrinth 平台支持
 
+> [!NOTE]
+> `shulker.modrinth` 现已进入 **Legacy 维护模式**（仅修复关键缺陷，不再新增特性）。新建整合包项目推荐使用新一代后端 [Prismarine (`shulker.prismarine`)](../shulker.prismarine/index.md)。
+
 ModrinthPSK (`shulker.modrinth`) 是 ShulkerRDK 的 Modrinth 平台集成扩展, 用于管理托管在 [Modrinth](https://modrinth.com) 上的资源文件
 
 通过将大体积的 Mod / 资源包文件替换为小型 `.mrf` (Modrinth Resource File) 引用文件, 可以大幅减小 Git 仓库体积并减少二进制文件数量

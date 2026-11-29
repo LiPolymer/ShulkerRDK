@@ -11,9 +11,9 @@
     <Project Path="TestExtension/TestExtension.csproj" />
   </Folder>
   <Folder Name="/Trident.Net/">
-    <Project Path="submodules\Trident.Net\src\TridentCore.Abstractions\TridentCore.Abstractions.csproj" />
-    <Project Path="submodules\Trident.Net\src\TridentCore.Core\TridentCore.Core.csproj" />
-    <Project Path="submodules\Trident.Net\src\TridentCore.Pref\TridentCore.Pref.csproj" />
-    <Project Path="submodules\Trident.Net\src\TridentCore.Text\TridentCore.Text.csproj" />
+    <Project Path="submodules/Trident.Net/src/TridentCore.Abstractions/TridentCore.Abstractions.csproj" />
+    <Project Path="submodules/Trident.Net/src/TridentCore.Core/TridentCore.Core.csproj" />
+    <Project Path="submodules/Trident.Net/src/TridentCore.Pref/TridentCore.Pref.csproj" />
+    <Project Path="submodules/Trident.Net/src/TridentCore.Text/TridentCore.Text.csproj" />
   </Folder>
 </Solution>

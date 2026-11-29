@@ -148,7 +148,7 @@ public static partial class Tools {
     private static partial Regex ArgResolveRegex();
 
     public static string EscapeDictResolver(string input,Dictionary<string,string> replacements,string separator) {
-        return EscapeReplacer(input,separator,key => replacements.TryGetValue(key,out string? value) ? value : string.Empty);
+        return EscapeReplacer(input,separator,key => replacements.TryGetValue(key,out string? value) ? value : $"{separator}{key}{separator}");
     }
 
     public static string EscapeReplacer(string input,string separator,Func<string,string> replacer) {

@@ -58,7 +58,7 @@ public class PrismarineContext {
         string? dir = Path.GetDirectoryName(Instance.ProfilePath);
         if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
             Directory.CreateDirectory(dir);
-        File.WriteAllText(Instance.ProfilePath, JsonSerializer.Serialize(prof, Tools.JsonSerializerOptions));
+        File.WriteAllText(Instance.ProfilePath, JsonSerializer.Serialize(prof, FileHelper.SerializerOptions));
     }
 
     public PrismarineContext Save() {

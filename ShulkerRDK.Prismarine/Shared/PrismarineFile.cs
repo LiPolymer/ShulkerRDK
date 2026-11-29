@@ -91,7 +91,7 @@ public class PrismarineFileInstance {
     public void Save(string? path = null) {
         path ??= FilePath;
         string? dir = Path.GetDirectoryName(path);
-        if (dir != null & !Directory.Exists(dir)) Directory.CreateDirectory(dir!);
+        if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
         File.WriteAllText(path, JsonSerializer.Serialize(Meta, JsonSerializerOptions));
     }
 }

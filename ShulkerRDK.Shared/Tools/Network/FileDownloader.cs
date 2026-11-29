@@ -6,12 +6,18 @@ public static class FileDownloader {
     static readonly HttpClient Client = CreateClient();
 
     static HttpClient CreateClient() {
-        HttpClient client = new();
+        HttpClient client = new() {
+            Timeout = TimeSpan.FromMinutes(5)
+        };
         client.DefaultRequestHeaders.UserAgent.ParseAdd("ShulkerRDK");
         return client;
     }
 
     public static void DownloadFile(string fileUrl,string destinationPath,bool progBar = true) {
+        TryDownloadFile(fileUrl,destinationPath,progBar);
+    }
+
+    public static bool TryDownloadFile(string fileUrl,string destinationPath,bool progBar = true) {
         string tempPath = destinationPath + ".tmp";
         try {
             string? dir = Path.GetDirectoryName(destinationPath);
@@ -24,7 +30,7 @@ public static class FileDownloader {
             if (!response.IsSuccessStatusCode) {
                 Terminal.WriteLine("",$"下载失败: {response.ReasonPhrase}",Terminal.MessageType.Error);
                 Terminal.WriteLine("",$"HTTP状态码: {(int)response.StatusCode}",Terminal.MessageType.Error);
-                return;
+                return false;
             }
 
             using Stream responseStream = response.Content.ReadAsStream();
@@ -64,6 +70,7 @@ public static class FileDownloader {
             } else if (progBar) {
                 Terminal.WriteLine($"下载完成！大小: {FormatFileSize(bytesReceived)}");
             }
+            return true;
         }
         catch (HttpRequestException ex) {
             TryDeleteTempFile(tempPath);
@@ -71,10 +78,12 @@ public static class FileDownloader {
             if (ex.StatusCode != null) {
                 Terminal.WriteLine("",$"HTTP状态码: {(int)ex.StatusCode.Value}",Terminal.MessageType.Error);
             }
+            return false;
         }
         catch (Exception ex) {
             TryDeleteTempFile(tempPath);
             Terminal.WriteLine("",$"{ex.Message}",Terminal.MessageType.Error);
+            return false;
         }
     }
 
@@ -93,7 +102,7 @@ public static class FileDownloader {
         if (bypass) return;
         const int progressBarLength = 50;
         double progress = (double)bytesReceived / totalBytes;
-        int filledBlocks = (int)(progress * progressBarLength);
+        int filledBlocks = Math.Clamp((int)(progress * progressBarLength), 0, progressBarLength);
 
         // 创建进度条字符串
         string progressBar = $"&8/&7{new string('/',filledBlocks)}" +

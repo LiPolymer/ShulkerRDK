@@ -74,8 +74,10 @@ public static class ExtensionInstaller {
             Directory.CreateDirectory(CacheDir);
         }
         string zipPath = Path.Combine(CacheDir,source.Asm + ".zip");
-        FileDownloader.DownloadFile(asset.Url,zipPath,progressEnabled);
-        if (!File.Exists(zipPath)) {
+        if (File.Exists(zipPath)) {
+            File.Delete(zipPath);
+        }
+        if (!FileDownloader.TryDownloadFile(asset.Url,zipPath,progressEnabled) || !File.Exists(zipPath)) {
             Terminal.WriteLine("&l&bExtension",$"&c下载失败&8[&7{asset.Url}&8]",Terminal.MessageType.Warn);
             return;
         }
